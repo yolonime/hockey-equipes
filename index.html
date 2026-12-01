@@ -2179,13 +2179,12 @@
 
       state.generatedTeams.forEach((team, idx) => {
         const style = teamStyle(team, idx);
-        const total = teamStrength(team.roster);
-        lines.push(`${style.emoji} *Équipe ${style.name}* (${team.roster.length} joueurs${canSeeScores() ? ` - ${total} pts` : ''})`);
+        // Message pour le groupe : ni points, ni liens (duo/trio)
+        lines.push(`${style.emoji} *Équipe ${style.name}* (${team.roster.length} joueurs)`);
         team.roster.forEach(p => {
-          const link = p.isLinked ? ` 🔗(${p.groupLabel})` : '';
           const dep = p.isFallback ? ' [dépannage]' : '';
           const rempl = p.isBackupGoalie ? ' (remplaçant)' : '';
-          lines.push(`• [${p.assignedPos}] ${p.name}${rempl}${link}${dep}`);
+          lines.push(`• [${p.assignedPos}] ${p.name}${rempl}${dep}`);
         });
         lines.push('');
       });
