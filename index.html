@@ -112,6 +112,7 @@
 
     <!-- ==================== ONGLET 1 : EFFECTIF CLUB ==================== -->
     <section id="view-club" class="space-y-6">
+      <div id="rating-alerts"></div>
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         
         <!-- FORMULAIRE AJOUT / EDITION -->
@@ -188,6 +189,25 @@
                   </div>
                 </label>
               </div>
+            </div>
+
+            <!-- Bonus/malus temporaire (blessure, reprise, grande forme) -->
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Forme du moment (temporaire)</label>
+              <div class="grid grid-cols-2 gap-2">
+                <select id="player-boost" onchange="updateBoostFields()" class="min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white">
+                  <option value="0" selected>Normale</option>
+                  <option value="-30">📉 −30 (blessé)</option>
+                  <option value="-20">📉 −20</option>
+                  <option value="-10">📉 −10 (reprise)</option>
+                  <option value="10">📈 +10 (en forme)</option>
+                  <option value="20">📈 +20</option>
+                  <option value="30">📈 +30</option>
+                </select>
+                <select id="player-boost-weeks" class="min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white">
+                </select>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1">Compte pour les équipes sans changer la note ; s'arrête tout seul à la date choisie.</p>
             </div>
 
             <button type="submit" id="btn-submit-player"
@@ -413,6 +433,9 @@
           <button onclick="swapTeamColors()" id="btn-swap-colors" class="edit-only min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">
             ⇄ Couleurs
           </button>
+          <button onclick="toggleLatePanel()" id="btn-late" class="edit-only col-span-2 sm:col-span-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">
+            ➕ Retardataire
+          </button>
           <button onclick="copyTeamsToClipboard()" id="btn-copy" class="col-span-2 sm:col-span-1 min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm sm:text-xs font-bold shadow-sm transition">
             📋 Copier pour WhatsApp
           </button>
@@ -422,11 +445,22 @@
         </div>
       </div>
 
+      <!-- Ajout d'un retardataire dans l'équipe la plus faible -->
+      <div id="late-panel" class="hidden edit-only no-print bg-white rounded-2xl shadow-sm border border-sky-300 p-3 sm:p-4">
+        <p class="text-xs text-slate-600 mb-2">Il rejoint l'équipe qui en a le plus besoin, sans changer les autres joueurs.</p>
+        <div class="grid grid-cols-[1fr_auto] gap-2">
+          <select id="late-select" class="min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"></select>
+          <button onclick="addLatePlayer()" class="min-h-[44px] px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-bold">Ajouter</button>
+        </div>
+      </div>
+
       <div id="teams-status"></div>
 
       <div id="teams-container" class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <!-- Cartes d'équipes générées par JS -->
       </div>
+
+      <div id="history-panel" class="edit-only"></div>
     </section>
 
     <!-- ==================== ONGLET 4 : RÈGLES CACHÉES (SUPER ADMIN) ==================== -->
@@ -449,20 +483,22 @@
       <div class="bg-slate-900 text-white rounded-2xl p-4 sm:p-5">
         <h2 class="text-base font-bold">🛡️ Règles cachées</h2>
         <p class="text-xs text-slate-300 mt-1 leading-relaxed">
-          Visibles uniquement en mode super admin. Les admins et les joueurs ne voient ni ces règles ni leurs notes :
-          l'algorithme les applique en silence lors de « Générer » et des variantes.
+          Visibles uniquement en mode super admin. Les admins et les joueurs ne voient ni ces règles ni les notes privées :
+          l'algorithme les applique en silence (Générer, variantes, absences, retardataires).
         </p>
       </div>
 
       <form onsubmit="addRule(event)" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-3">
-        <h3 class="text-sm font-bold text-slate-900">🚫 Ne jamais mettre dans la même équipe</h3>
+        <input type="hidden" id="rule-type" value="x" />
+        <div id="rule-type-tabs" class="grid grid-cols-2 gap-1.5"></div>
+        <p id="rule-type-help" class="text-xs text-slate-500"></p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <select id="rule-a" required class="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"></select>
           <select id="rule-b" required class="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"></select>
         </div>
-        <input type="text" id="rule-note" maxlength="120" placeholder="Note privée (facultatif) — ex : tension au dernier match"
+        <input type="text" id="rule-note" maxlength="120" placeholder="Note privée (facultatif)"
           class="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-        <button type="submit" class="w-full min-h-[48px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-bold">
+        <button type="submit" id="rule-submit" class="w-full min-h-[48px] rounded-xl text-white text-sm font-bold">
           Ajouter la règle
         </button>
       </form>
@@ -599,7 +635,8 @@
       pendingLinkIds: [], // Sélection en cours dans l'interface de liaison
       generatedTeams: [], // Liste d'équipes en cours (validée si teamsLocked)
       teamsLocked: false, // Liste validée : plus de régénération ni de déplacement
-      rules: [],          // Règles cachées "ne jamais mettre ensemble" (super admin)
+      rules: [],          // Règles cachées (super admin) : séparés, ensemble, bonus/malus
+      history: [],        // Séances passées (équipes + ressenti après match)
       variant: null       // Variante proposée, pas encore retenue (propre à cet appareil)
     };
 
@@ -662,7 +699,8 @@
         groups: state.groups,
         generatedTeams: state.generatedTeams,
         teamsLocked: state.teamsLocked && state.generatedTeams.length > 0,
-        numTeams: Number(document.getElementById('num-teams').value) || 2
+        numTeams: Number(document.getElementById('num-teams').value) || 2,
+        history: state.history
       };
     }
 
@@ -696,6 +734,7 @@
       state.pendingLinkIds = state.pendingLinkIds.filter(id => ids.has(id));
       state.generatedTeams = sanitizeTeams(data.generatedTeams);
       state.teamsLocked = !!data.teamsLocked && state.generatedTeams.length > 0;
+      state.history = sanitizeHistory(data.history);
       if ([2, 3, 4].includes(Number(data.numTeams))) {
         document.getElementById('num-teams').value = String(data.numTeams);
       }
@@ -908,6 +947,7 @@
             .filter(g => g.length >= 2);
           state.generatedTeams = sanitizeTeams(parsed.generatedTeams);
           state.teamsLocked = !!parsed.teamsLocked && state.generatedTeams.length > 0;
+          state.history = sanitizeHistory(parsed.history);
         } catch (e) {
           console.error('Erreur lecture sauvegarde', e);
         }
@@ -933,6 +973,13 @@
         positions: positions.length ? positions : ['A']
       };
       if (p.isGuest) player.isGuest = true;
+      // Date du dernier changement de note (les alertes repartent de là)
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(p.scoreAt))) player.scoreAt = String(p.scoreAt);
+      // Bonus/malus temporaire
+      if (p.boost && /^\d{4}-\d{2}-\d{2}$/.test(String(p.boost.u))) {
+        const d = Math.max(-50, Math.min(50, Math.round(Number(p.boost.d) || 0)));
+        if (d) player.boost = { d, u: String(p.boost.u) };
+      }
       return player;
     }
 
@@ -1001,7 +1048,8 @@
         presentIds: state.presentIds,
         groups: state.groups,
         generatedTeams: state.generatedTeams,
-        teamsLocked: state.teamsLocked
+        teamsLocked: state.teamsLocked,
+        history: state.history
       }));
     }
 
@@ -1081,15 +1129,31 @@
         return;
       }
 
+      // Bonus/malus : "keep" = garder la date de fin actuelle
+      const boostD = Number(document.getElementById('player-boost').value) || 0;
+      const weeks = document.getElementById('player-boost-weeks').value;
+      const boostFor = old => {
+        if (!boostD) return null;
+        if (weeks === 'keep' && activeBoost(old)) return { d: boostD, u: old.boost.u };
+        const end = new Date();
+        end.setDate(end.getDate() + 7 * (Number(weeks) || 2));
+        return { d: boostD, u: `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}` };
+      };
+
       if (id) {
         const idx = state.players.findIndex(p => p.id === id);
         if (idx !== -1) {
-          state.players[idx] = { ...state.players[idx], name, score, positions: checkedPos };
+          const old = state.players[idx];
+          state.players[idx] = { ...old, name, score, positions: checkedPos };
+          if (old.score !== score) state.players[idx].scoreAt = todayISO();
+          const boost = boostFor(old);
+          if (boost) state.players[idx].boost = boost; else delete state.players[idx].boost;
           showToast(`Joueur "${name}" mis à jour.`);
         }
       } else {
         const newId = 'p_' + Date.now();
-        state.players.push({ id: newId, name, score, positions: checkedPos });
+        const boost = boostFor(null);
+        state.players.push(boost ? { id: newId, name, score, positions: checkedPos, boost } : { id: newId, name, score, positions: checkedPos });
         state.presentIds.push(newId);
         showToast(`Joueur "${name}" ajouté au club.`);
       }
@@ -1097,6 +1161,27 @@
       resetPlayerForm();
       saveState();
       refreshAllUI();
+    }
+
+    // Durée du bonus/malus ; si le joueur en a déjà un, on propose de garder sa date de fin
+    function updateBoostFields(current) {
+      // Appel depuis le menu "Forme" : on garde la durée choisie ; depuis edit/reset : on repart du joueur
+      const preserve = current === undefined;
+      if (current === undefined) {
+        const id = document.getElementById('edit-player-id').value;
+        current = activeBoost(state.players.find(p => p.id === id));
+      }
+      const sel = document.getElementById('player-boost-weeks');
+      const keep = sel.value;
+      const none = document.getElementById('player-boost').value === '0';
+      sel.disabled = none;
+      sel.innerHTML = (current ? `<option value="keep">jusqu'au ${formatDate(current.u)}</option>` : '') + `
+        <option value="1">pendant 1 semaine</option>
+        <option value="2">pendant 2 semaines</option>
+        <option value="4">pendant 1 mois</option>
+        <option value="8">pendant 2 mois</option>`;
+      sel.value = preserve && [...sel.options].some(o => o.value === keep) ? keep : (current ? 'keep' : '2');
+      sel.classList.toggle('opacity-50', none);
     }
 
     // Téléphone : ouvrir / fermer le formulaire d'ajout
@@ -1119,6 +1204,9 @@
       document.querySelectorAll('input[name="pos"]').forEach(cb => {
         cb.checked = p.positions.includes(cb.value);
       });
+      const b = activeBoost(p);
+      document.getElementById('player-boost').value = b && [-30, -20, -10, 10, 20, 30].includes(b.d) ? String(b.d) : '0';
+      updateBoostFields(b);
 
       document.getElementById('form-title').textContent = `Modifier : ${p.name}`;
       document.getElementById('btn-submit-player').textContent = 'Enregistrer les modifications';
@@ -1134,6 +1222,8 @@
       document.getElementById('player-score').value = 50;
       document.getElementById('player-score-range').value = 50;
       document.getElementById('score-display').textContent = '50';
+      document.getElementById('player-boost').value = '0';
+      updateBoostFields(null);
       document.getElementById('form-title').textContent = 'Ajouter un joueur au club';
       document.getElementById('btn-submit-player').textContent = '+ Enregistrer le joueur';
       document.getElementById('btn-cancel-edit').classList.add('hidden');
@@ -1177,7 +1267,7 @@
               ${p.score}
             </div>
             <div class="min-w-0">
-              <div class="font-bold text-sm text-slate-900 truncate">${escapeHtml(p.name)}</div>
+              <div class="font-bold text-sm text-slate-900 flex items-center gap-1.5 min-w-0"><span class="truncate">${escapeHtml(p.name)}</span>${boostBadge(p)}</div>
               <div class="flex flex-wrap gap-1 mt-1">
                 ${p.positions.map(pos => `
                   <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${POS_META[pos].badge}">
@@ -1477,8 +1567,28 @@
         if (state.variant) showToast('🔒 Liste validée : voici une proposition à comparer.');
         return;
       }
-      const teams = computeTeams(false);
-      if (!teams) return;
+      const first = computeTeams(false);
+      if (!first) return;
+      // Plusieurs tirages ; parmi ceux presque aussi équilibrés que le meilleur,
+      // on prend celui qui ressemble le moins à la séance précédente
+      const candidates = [first];
+      for (let i = 0; i < 25; i++) candidates.push(computeTeams(true));
+      const quality = candidates.map(teamsQuality);
+      const bestIdx = quality.reduce((b, q, i) => (compareQuality(q, quality[b]) < 0 ? i : b), 0);
+      const best = quality[bestIdx];
+      const TOLERANCE = 5; // points d'écart acceptés en plus pour varier
+      const prev = previousSession();
+      let chosen = bestIdx;
+      if (prev) {
+        let chosenKey = Infinity;
+        candidates.forEach((c, i) => {
+          const q = quality[i];
+          if (q.violations > best.violations || q.spread > best.spread + TOLERANCE) return;
+          const key = repeatedPairs(c, prev) * 1000 + q.spread * 10 + q.fallbacks;
+          if (key < chosenKey) { chosenKey = key; chosen = i; }
+        });
+      }
+      const teams = candidates[chosen];
       state.generatedTeams = teams;
       state.variant = null;
       saveState();
@@ -1508,22 +1618,58 @@
     // rien ne les affiche en dehors de l'onglet Règles du super admin.
     function isSuper() { return session.role === 'super'; }
 
+    // Types de règles (champ t) :
+    //   absent / 'x' : jamais dans la même équipe (a, b)
+    //   'w'          : toujours dans la même équipe (a, b) — lien caché
+    function ruleType(r) { return r.t === 'w' ? 'w' : 'x'; }
+
     function sanitizeRules(rules) {
       if (!Array.isArray(rules)) return [];
       const clean = v => String(v || '').replace(/[^\w-]/g, '_');
       return rules
-        .filter(r => r && r.a && r.b && r.a !== r.b)
+        .filter(r => r && r.a && r.b && r.a !== r.b && r.t !== 'b')
         .map(r => {
           const rule = { a: clean(r.a), b: clean(r.b) };
+          if (r.t === 'w') rule.t = 'w';
           if (r.note) rule.note = String(r.note).slice(0, 120);
           return rule;
         });
     }
 
+    function todayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    // Bonus/malus en cours : id -> points
+    // Bonus/malus temporaire (réglé par les admins sur la fiche joueur) : { d: points, u: date de fin }
+    function activeBoost(p) {
+      return p && p.boost && p.boost.u >= todayISO() ? p.boost : null;
+    }
+
+    // Note utilisée par l'algorithme (note réelle + bonus/malus en cours)
+    function effScore(p) {
+      const b = activeBoost(p);
+      return b ? Math.max(1, Math.min(150, p.score + b.d)) : p.score;
+    }
+
+    function boostBadge(p) {
+      const b = activeBoost(p);
+      if (!b) return '';
+      return `<span title="Bonus/malus temporaire jusqu'au ${formatDate(b.u)}"
+        class="text-[10px] font-bold px-1.5 py-0.5 rounded ${b.d > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}">
+        ${b.d > 0 ? '📈 +' : '📉 −'}${Math.abs(b.d)}</span>`;
+    }
+
+    // Paires "toujours ensemble" (liens cachés)
+    function togetherPairs() {
+      return (state.rules || []).filter(r => ruleType(r) === 'w');
+    }
+
     // id joueur -> ensemble des joueurs avec qui il ne doit pas jouer
     function conflictMap() {
       const map = new Map();
-      (state.rules || []).forEach(r => {
+      (state.rules || []).filter(r => ruleType(r) === 'x').forEach(r => {
         if (!map.has(r.a)) map.set(r.a, new Set());
         if (!map.has(r.b)) map.set(r.b, new Set());
         map.get(r.a).add(r.b);
@@ -1549,11 +1695,17 @@
     // Liste lisible des règles non respectées dans une répartition (super admin uniquement)
     function violationsList(teams) {
       const out = [];
-      teams.forEach((t, i) => {
-        const ids = new Set(t.roster.map(p => p.id));
-        (state.rules || []).forEach(r => {
-          if (ids.has(r.a) && ids.has(r.b)) out.push({ rule: r, team: teamName(t, i) });
-        });
+      const teamOf = {};
+      teams.forEach((t, i) => t.roster.forEach(p => { teamOf[p.id] = i; }));
+      (state.rules || []).forEach(r => {
+        const type = ruleType(r);
+        if (teamOf[r.a] === undefined || teamOf[r.b] === undefined) return;
+        if (type === 'x' && teamOf[r.a] === teamOf[r.b]) {
+          out.push({ rule: r, text: `${playerName(r.a)} et ${playerName(r.b)} sont ensemble (${teamName(teams[teamOf[r.a]], teamOf[r.a])})` });
+        }
+        if (type === 'w' && teamOf[r.a] !== teamOf[r.b]) {
+          out.push({ rule: r, text: `${playerName(r.a)} et ${playerName(r.b)} sont séparés` });
+        }
       });
       return out;
     }
@@ -1580,8 +1732,30 @@
       }
     }
 
+    const RULE_TYPES = {
+      x: { tab: '🚫 Séparer', help: 'Ces deux joueurs ne seront jamais dans la même équipe.', btn: 'bg-red-600 hover:bg-red-500' },
+      w: { tab: '🤝 Ensemble', help: 'Ces deux joueurs seront toujours dans la même équipe (ex. un débutant avec un joueur qui l\'encadre). Aucun « 🔗 » ne s\'affiche.', btn: 'bg-emerald-600 hover:bg-emerald-500' }
+    };
+
+    function setRuleType(type) {
+      document.getElementById('rule-type').value = type;
+      renderRuleForm();
+    }
+
+    function renderRuleForm() {
+      const type = document.getElementById('rule-type').value;
+      document.getElementById('rule-type-tabs').innerHTML = Object.entries(RULE_TYPES).map(([k, v]) => `
+        <button type="button" onclick="setRuleType('${k}')"
+          class="min-h-[44px] px-1 rounded-xl text-[11px] sm:text-xs font-bold border transition ${k === type ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300'}">
+          ${v.tab}
+        </button>`).join('');
+      document.getElementById('rule-type-help').textContent = RULE_TYPES[type].help;
+      document.getElementById('rule-submit').className = 'w-full min-h-[48px] rounded-xl text-white text-sm font-bold ' + RULE_TYPES[type].btn;
+    }
+
     async function addRule(e) {
       e.preventDefault();
+      const type = document.getElementById('rule-type').value;
       const a = document.getElementById('rule-a').value;
       const b = document.getElementById('rule-b').value;
       const note = document.getElementById('rule-note').value.trim();
@@ -1589,18 +1763,32 @@
         showToast('⚠️ Choisis deux joueurs différents.');
         return;
       }
-      if (state.rules.some(r => (r.a === a && r.b === b) || (r.a === b && r.b === a))) {
+      const same = r => (r.a === a && r.b === b) || (r.a === b && r.b === a);
+      const existing = state.rules.find(same);
+      if (existing && ruleType(existing) === type) {
         showToast('Cette règle existe déjà.');
         return;
       }
-      // Incompatible avec un lien "joueurs inséparables" ?
-      if (state.groups.some(g => g.includes(a) && g.includes(b))) {
+      if (existing) {
+        // "Séparer" et "Ensemble" sur la même paire : la nouvelle règle remplace l'ancienne
+        state.rules = state.rules.filter(r => !same(r));
+        showToast('La règle opposée sur ces deux joueurs a été remplacée.');
+      }
+      if (type === 'x' && state.groups.some(g => g.includes(a) && g.includes(b))) {
         showToast('⚠️ Ces deux joueurs sont liés (inséparables) : la règle ne pourra pas s\'appliquer tant que le lien existe.');
       }
-      state.rules.push(note ? { a, b, note } : { a, b });
+      const rule = type === 'w' ? { t: 'w', a, b } : { a, b };
+      if (note) rule.note = note;
+      state.rules.push(rule);
       document.getElementById('rule-note').value = '';
       renderRulesView();
       if (await saveRules()) showToast('🛡️ Règle ajoutée (invisible pour les autres).');
+    }
+
+    function describeRule(r) {
+      const type = ruleType(r);
+      return `${type === 'w' ? '🤝' : '🚫'} ${escapeHtml(playerName(r.a))}
+        <span class="text-slate-400 font-normal">${type === 'w' ? '+' : '✕'}</span> ${escapeHtml(playerName(r.b))}`;
     }
 
     async function removeRule(idx) {
@@ -1647,6 +1835,7 @@
       tierUI.selected = null;
       if (p.score !== tier.score) {
         p.score = tier.score;
+        p.scoreAt = todayISO();
         saveState();
         refreshAllUI();
         const saved = document.getElementById('tier-saved');
@@ -1713,6 +1902,7 @@
     function renderRulesView() {
       if (!isSuper()) return;
       renderTierList();
+      renderRuleForm();
       const clubPlayers = state.players.filter(p => !p.isGuest).sort((x, y) => x.name.localeCompare(y.name));
       const options = '<option value="">— Choisir —</option>' +
         clubPlayers.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
@@ -1729,7 +1919,7 @@
         : state.rules.map((r, idx) => `
             <div class="flex items-center justify-between gap-2 py-2.5">
               <div class="min-w-0">
-                <div class="text-sm font-bold text-slate-900">🚫 ${escapeHtml(playerName(r.a))} <span class="text-slate-400 font-normal">✕</span> ${escapeHtml(playerName(r.b))}</div>
+                <div class="text-sm font-bold text-slate-900">${describeRule(r)}</div>
                 ${r.note ? `<div class="text-xs text-slate-500 mt-0.5">📝 ${escapeHtml(r.note)}</div>` : ''}
               </div>
               <button onclick="removeRule(${idx})" title="Supprimer la règle"
@@ -1745,7 +1935,7 @@
         checkEl.innerHTML = v.length === 0
           ? '<p class="text-sm font-semibold text-emerald-700">✅ La liste actuelle respecte toutes les règles.</p>'
           : `<p class="text-sm font-semibold text-red-700 mb-1">⚠️ ${v.length} règle${v.length > 1 ? 's' : ''} non respectée${v.length > 1 ? 's' : ''} :</p>` +
-            v.map(x => `<p class="text-sm text-red-700">• ${escapeHtml(playerName(x.rule.a))} et ${escapeHtml(playerName(x.rule.b))} sont ensemble (${escapeHtml(x.team)})</p>`).join('') +
+            v.map(x => `<p class="text-sm text-red-700">• ${escapeHtml(x.text)}</p>`).join('') +
             `<p class="text-xs text-slate-500 mt-2">Cause possible : un déplacement manuel, un lien « inséparables », ou une liste générée avant la règle. Propose une variante pour corriger.</p>`;
       }
     }
@@ -1810,6 +2000,7 @@
       if (!state.variant) return;
       state.generatedTeams = state.variant;
       state.variant = null;
+      if (state.teamsLocked) upsertHistory();
       saveState();
       renderTeamsView();
       showToast(state.teamsLocked ? '✅ Variante validée : elle remplace la liste.' : '✅ Variante retenue.');
@@ -1832,9 +2023,370 @@
         return;
       }
       state.teamsLocked = true;
+      upsertHistory();
       saveState();
       renderTeamsView();
       showToast('🔒 Liste validée et verrouillée.');
+    }
+
+    // ==================== HISTORIQUE DES SÉANCES & RESSENTI ====================
+    // Séance = { id, date: 'AAAA-MM-JJ', teams: [{ c: couleur, ids: [...] }], fb }
+    // fb (ressenti après match) : null, 'even' (serré) ou la couleur de l'équipe trop forte
+    const MAX_HISTORY = 100;
+
+    function sanitizeHistory(h) {
+      if (!Array.isArray(h)) return [];
+      const clean = v => String(v || '').replace(/[^\w-]/g, '_');
+      return h
+        .filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(String(e.date)) && Array.isArray(e.teams))
+        .map(e => ({
+          id: clean(e.id) || clean(e.date),
+          date: String(e.date),
+          teams: e.teams.slice(0, 4).map((t, i) => ({
+            c: Number.isInteger(t && t.c) && TEAM_STYLES[t.c] ? t.c : DEFAULT_TEAM_COLORS[i],
+            ids: (Array.isArray(t && t.ids) ? t.ids : []).map(clean)
+          })),
+          fb: e.fb === 'even' ? 'even' : (Number.isInteger(e.fb) && TEAM_STYLES[e.fb] ? e.fb : null)
+        }))
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, MAX_HISTORY);
+    }
+
+    // Enregistre (ou met à jour) la séance du jour avec les équipes actuelles
+    function upsertHistory() {
+      if (!state.generatedTeams.length) return;
+      const date = todayISO();
+      const teams = state.generatedTeams.map((t, i) => ({ c: teamColorIdx(t, i), ids: t.roster.map(p => p.id) }));
+      const entry = state.history.find(e => e.date === date);
+      if (entry) {
+        entry.teams = teams;
+        // L'équipe désignée "trop forte" peut avoir changé de couleur
+        if (entry.fb !== 'even' && entry.fb !== null && !teams.some(t => t.c === entry.fb)) entry.fb = null;
+      } else {
+        state.history.unshift({ id: date + '_' + Math.random().toString(36).slice(2, 6), date, teams, fb: null });
+      }
+      state.history = state.history.sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_HISTORY);
+    }
+
+    function todayEntry() {
+      return state.history.find(e => e.date === todayISO()) || null;
+    }
+
+    function setFeedback(entryId, value) {
+      const entry = state.history.find(e => e.id === entryId);
+      if (!entry) return;
+      entry.fb = entry.fb === value ? null : value;
+      saveState();
+      renderTeamsView();
+      refreshAllUI();
+      if (entry.fb !== null) showToast('👍 Ressenti enregistré, merci !');
+    }
+
+    async function deleteHistoryEntry(entryId) {
+      if (!(await askConfirm('Supprimer cette séance de l\'historique ?'))) return;
+      state.history = state.history.filter(e => e.id !== entryId);
+      saveState();
+      renderTeamsView();
+      refreshAllUI();
+    }
+
+    function formatDate(iso) {
+      const d = new Date(iso + 'T12:00:00');
+      const opts = { weekday: 'short', day: 'numeric', month: 'short' };
+      if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+      return d.toLocaleDateString('fr-FR', opts);
+    }
+
+    // Boutons "Serré / Équipe X trop forte"
+    function feedbackButtons(entry, small) {
+      const base = small
+        ? 'min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold border transition'
+        : 'min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border transition';
+      const on = 'bg-slate-900 text-white border-slate-900';
+      const off = 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50';
+      return `
+        <button onclick="setFeedback('${entry.id}', 'even')" class="${base} ${entry.fb === 'even' ? on : off}">✅ Serré</button>
+        ${entry.teams.map(t => `
+          <button onclick="setFeedback('${entry.id}', ${t.c})" class="${base} ${entry.fb === t.c ? on : off}">
+            ${TEAM_STYLES[t.c].emoji} ${TEAM_STYLES[t.c].name} trop forte
+          </button>`).join('')}`;
+    }
+
+    function feedbackBadge(entry) {
+      if (entry.fb === 'even') return '<span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">✅ Serré</span>';
+      if (entry.fb !== null && TEAM_STYLES[entry.fb]) {
+        return `<span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900">${TEAM_STYLES[entry.fb].emoji} ${TEAM_STYLES[entry.fb].name} trop forte</span>`;
+      }
+      return '<span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-500">Pas de ressenti</span>';
+    }
+
+    function renderHistory() {
+      const el = document.getElementById('history-panel');
+      if (!el) return;
+      if (!session.canEdit || state.history.length === 0) { el.innerHTML = ''; return; }
+      const shown = state.history.slice(0, 20);
+      el.innerHTML = `
+        <details class="bg-white rounded-2xl shadow-sm border border-slate-200 no-print">
+          <summary class="cursor-pointer select-none p-4 text-sm font-bold text-slate-900 flex items-center justify-between">
+            <span>📅 Historique des séances (${state.history.length})</span>
+            <span class="text-xs font-semibold text-slate-400">afficher</span>
+          </summary>
+          <div class="px-4 pb-4 divide-y divide-slate-100">
+            ${shown.map(e => `
+              <div class="py-3 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-sm font-bold text-slate-900 capitalize">${formatDate(e.date)}</span>
+                    ${feedbackBadge(e)}
+                  </div>
+                  <button onclick="deleteHistoryEntry('${e.id}')" title="Supprimer"
+                    class="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50">🗑️</button>
+                </div>
+                ${e.teams.map(t => `
+                  <p class="text-xs text-slate-600 leading-relaxed">
+                    <strong>${TEAM_STYLES[t.c].emoji} ${TEAM_STYLES[t.c].name} :</strong>
+                    ${t.ids.map(id => escapeHtml(playerName(id))).join(', ')}
+                  </p>`).join('')}
+                <div class="flex flex-wrap gap-1.5">${feedbackButtons(e, true)}</div>
+              </div>`).join('')}
+          </div>
+        </details>`;
+    }
+
+    // ==================== ALERTES SUR LES NOTES ====================
+    // D'après les ressentis : un joueur souvent dans l'équipe "trop forte" est peut-être sous-noté
+    // (et l'inverse). On ne compte que les séances après le dernier changement de sa note.
+    function ratingAlerts() {
+      const out = [];
+      state.players.filter(p => !p.isGuest).forEach(p => {
+        let strong = 0, weak = 0, even = 0;
+        state.history.forEach(e => {
+          if (e.fb === null) return;
+          if (p.scoreAt && e.date <= p.scoreAt) return;
+          const team = e.teams.find(t => t.ids.includes(p.id));
+          if (!team) return;
+          if (e.fb === 'even') even++;
+          else if (team.c === e.fb) strong++;
+          else if (e.teams.length === 2) weak++;
+        });
+        const unbalanced = strong + weak;
+        if (strong >= 4 && strong / unbalanced >= 0.8) out.push({ p, dir: 'up', count: strong, total: unbalanced + even });
+        else if (weak >= 4 && weak / unbalanced >= 0.8) out.push({ p, dir: 'down', count: weak, total: unbalanced + even });
+      });
+      return out.sort((a, b) => b.count - a.count);
+    }
+
+    function neighbourTier(score, dir) {
+      const idx = TIERS.indexOf(tierOf(score));
+      return TIERS[dir === 'up' ? Math.max(0, idx - 1) : Math.min(TIERS.length - 1, idx + 1)];
+    }
+
+    function applyAlert(id, dir) {
+      const p = state.players.find(x => x.id === id);
+      if (!p) return;
+      const tier = neighbourTier(p.score, dir);
+      p.score = tier.score;
+      p.scoreAt = todayISO();
+      saveState();
+      refreshAllUI();
+      showToast(`${p.name} → ${tier.key} (${tier.score})`);
+    }
+
+    function ignoreAlert(id) {
+      const p = state.players.find(x => x.id === id);
+      if (!p) return;
+      p.scoreAt = todayISO(); // on repart de zéro pour ce joueur
+      saveState();
+      refreshAllUI();
+    }
+
+    function renderRatingAlerts() {
+      const el = document.getElementById('rating-alerts');
+      if (!el) return;
+      const alerts = session.canEdit ? ratingAlerts() : [];
+      if (!alerts.length) { el.innerHTML = ''; return; }
+      el.innerHTML = `
+        <div class="bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5">
+          <h3 class="text-sm font-bold text-amber-900">🔔 Notes à vérifier</h3>
+          <p class="text-xs text-amber-800 mt-0.5 mb-2">D'après le ressenti après les matchs. C'est un indice, pas une preuve : à vous de juger.</p>
+          <div class="divide-y divide-amber-200">
+            ${alerts.map(a => {
+              const tier = neighbourTier(a.p.score, a.dir);
+              return `
+                <div class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <p class="text-sm text-slate-800">
+                    <strong>${escapeHtml(a.p.name)}</strong> <span class="text-slate-500">(${a.p.score})</span> :
+                    dans l'équipe ${a.dir === 'up' ? '<strong>trop forte</strong>' : '<strong>trop faible</strong>'}
+                    ${a.count} fois sur ${a.total} → ${a.dir === 'up' ? 'sous-noté' : 'sur-noté'} ?
+                  </p>
+                  <div class="flex gap-1.5 shrink-0">
+                    ${tier.score !== a.p.score ? `
+                      <button onclick="applyAlert('${a.p.id}', '${a.dir}')" class="min-h-[40px] px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold">
+                        ${a.dir === 'up' ? '⬆️ Monter' : '⬇️ Descendre'} en ${tier.key} (${tier.score})
+                      </button>` : ''}
+                    <button onclick="ignoreAlert('${a.p.id}')" class="min-h-[40px] px-3 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-bold">Ignorer</button>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+    }
+
+    // ==================== ABSENCE / RETARD APRÈS GÉNÉRATION ====================
+    // Blocs inséparables dans une équipe (liens visibles + liens cachés)
+    function blocksOf(roster) {
+      const parent = {};
+      roster.forEach(p => { parent[p.id] = p.id; });
+      const find = x => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+      const union = (a, b) => { if (parent[a] !== undefined && parent[b] !== undefined) parent[find(a)] = find(b); };
+      state.groups.forEach(g => g.forEach(id => union(g[0], id)));
+      togetherPairs().forEach(r => union(r.a, r.b));
+      const blocks = {};
+      roster.forEach(p => { (blocks[find(p.id)] = blocks[find(p.id)] || []).push(p); });
+      return Object.values(blocks);
+    }
+
+    // Note d'une répartition pour le rééquilibrage (plus petit = mieux)
+    function rebalanceKey(rosters) {
+      const viol = countViolations(rosters, conflictMap());
+      const strengths = rosters.map(teamStrength);
+      const counts = rosters.map(r => r.filter(p => !isPureGoalie(p)).length);
+      const noGoalie = rosters.filter(r => !r.some(p => p.positions.includes('G'))).length;
+      return viol * 1e6 + noGoalie * 1e5 + Math.max(0, Math.max(...counts) - Math.min(...counts) - 1) * 1000 +
+        (Math.max(...strengths) - Math.min(...strengths));
+    }
+
+    // Cherche le plus petit changement (1 déplacement ou 1 échange de blocs) qui rééquilibre
+    function minimalRebalance(teams) {
+      const rosters = teams.map(t => t.roster);
+      const baseKey = rebalanceKey(rosters);
+      const PER_PLAYER = 4; // on préfère déplacer le moins de joueurs possible
+      let best = null;
+      const consider = (newRosters, moved) => {
+        const key = rebalanceKey(newRosters) + PER_PLAYER * moved;
+        if (!best || key < best.key) best = { key, rosters: newRosters, moved };
+      };
+      const blocks = rosters.map(blocksOf);
+      for (let a = 0; a < rosters.length; a++) {
+        for (let b = 0; b < rosters.length; b++) {
+          if (a === b) continue;
+          blocks[a].forEach(A => {
+            const ids = new Set(A.map(p => p.id));
+            const moveRosters = rosters.map(r => r.slice());
+            moveRosters[a] = rosters[a].filter(p => !ids.has(p.id));
+            moveRosters[b] = rosters[b].concat(A);
+            consider(moveRosters, A.length);
+            if (b < a) return; // chaque échange une seule fois
+            blocks[b].forEach(B => {
+              const idsB = new Set(B.map(p => p.id));
+              const swapRosters = rosters.map(r => r.slice());
+              swapRosters[a] = rosters[a].filter(p => !ids.has(p.id)).concat(B);
+              swapRosters[b] = rosters[b].filter(p => !idsB.has(p.id)).concat(A);
+              consider(swapRosters, A.length + B.length);
+            });
+          });
+        }
+      }
+      if (!best || best.key >= baseKey - 5) return null; // pas d'amélioration nette
+      return {
+        moved: best.moved,
+        teams: teams.map((t, i) => ({ ...t, index: i, color: teamColorIdx(t, i), roster: assignIcePositions(best.rosters[i]) }))
+      };
+    }
+
+    async function markAbsent(playerId) {
+      const tIdx = state.generatedTeams.findIndex(t => t.roster.some(p => p.id === playerId));
+      if (tIdx === -1) return;
+      const player = state.generatedTeams[tIdx].roster.find(p => p.id === playerId);
+      if (!(await askConfirm(`${player.name} est absent ? Il sera retiré de son équipe et des présents.`))) return;
+
+      state.generatedTeams[tIdx].roster = assignIcePositions(state.generatedTeams[tIdx].roster.filter(p => p.id !== playerId));
+      state.presentIds = state.presentIds.filter(id => id !== playerId);
+      state.variant = null;
+      if (state.teamsLocked) upsertHistory();
+      saveState();
+      refreshAllUI();
+
+      const fix = minimalRebalance(state.generatedTeams);
+      if (fix) {
+        state.variant = fix.teams;
+        showToast(`${player.name} retiré. Proposition : ${fix.moved} joueur${fix.moved > 1 ? 's' : ''} à déplacer pour rééquilibrer.`);
+      } else {
+        showToast(`${player.name} retiré. Les équipes restent équilibrées.`);
+      }
+      renderTeamsView();
+    }
+
+    function toggleLatePanel() {
+      const panel = document.getElementById('late-panel');
+      const open = panel.classList.contains('hidden');
+      panel.classList.toggle('hidden', !open);
+      if (!open) return;
+      const inTeams = new Set(state.generatedTeams.flatMap(t => t.roster.map(p => p.id)));
+      const candidates = state.players
+        .filter(p => !inTeams.has(p.id))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      document.getElementById('late-select').innerHTML = candidates.length
+        ? '<option value="">— Qui arrive ? —</option>' + candidates.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (${p.positions.join('/')})</option>`).join('')
+        : '<option value="">Tout le monde est déjà dans une équipe</option>';
+    }
+
+    function addLatePlayer() {
+      const id = document.getElementById('late-select').value;
+      const player = state.players.find(p => p.id === id);
+      const teams = state.generatedTeams;
+      if (!player || !teams.length) return;
+
+      // Partenaires (liens visibles ou cachés) déjà dans une équipe : on le met avec eux
+      const partners = new Set();
+      state.groups.filter(g => g.includes(id)).forEach(g => g.forEach(x => partners.add(x)));
+      togetherPairs().forEach(r => { if (r.a === id) partners.add(r.b); if (r.b === id) partners.add(r.a); });
+      partners.delete(id);
+      let target = teams.findIndex(t => t.roster.some(p => partners.has(p.id)));
+
+      if (target === -1) {
+        const avoid = conflictMap().get(id) || new Set();
+        let bestKey = Infinity;
+        teams.forEach((t, i) => {
+          const conflicts = t.roster.filter(p => avoid.has(p.id)).length;
+          const key = isPureGoalie(player)
+            ? conflicts * 1e8 + t.roster.filter(isPureGoalie).length * 1e5 + teamStrength(t.roster)
+            : conflicts * 1e8 + t.roster.filter(p => !isPureGoalie(p)).length * 1e4 + teamStrength(t.roster);
+          if (key < bestKey) { bestKey = key; target = i; }
+        });
+      }
+
+      const linked = state.groups.some(g => g.includes(id) && teams[target].roster.some(p => g.includes(p.id)));
+      teams[target].roster = assignIcePositions([...teams[target].roster, { ...player, isLinked: linked, groupLabel: linked ? 'Lié' : null }]);
+      if (!state.presentIds.includes(id)) state.presentIds.push(id);
+      state.variant = null;
+      if (state.teamsLocked) upsertHistory();
+      saveState();
+      refreshAllUI();
+      document.getElementById('late-panel').classList.add('hidden');
+      renderTeamsView();
+      showToast(`➕ ${player.name} ajouté en ${teamName(teams[target], target)}.`);
+    }
+
+    // ==================== VARIER LES ÉQUIPES D'UNE SÉANCE À L'AUTRE ====================
+    // Nombre de paires de joueurs qui étaient déjà ensemble à la séance précédente
+    function repeatedPairs(teams, entry) {
+      if (!entry) return 0;
+      const prevTeam = {};
+      entry.teams.forEach((t, i) => t.ids.forEach(id => { prevTeam[id] = i; }));
+      let n = 0;
+      teams.forEach(t => {
+        const ids = t.roster.map(p => p.id).filter(id => prevTeam[id] !== undefined);
+        for (let i = 0; i < ids.length; i++) {
+          for (let j = i + 1; j < ids.length; j++) if (prevTeam[ids[i]] === prevTeam[ids[j]]) n++;
+        }
+      });
+      return n;
+    }
+
+    function previousSession() {
+      const today = todayISO();
+      return state.history.find(e => e.date < today) || null;
     }
 
     // Calcule une répartition (sans l'enregistrer). Renvoie null si impossible.
@@ -1878,6 +2430,22 @@
           });
         }
       });
+
+      // Libellés visibles (🔗 Duo/Trio) : seulement les liens créés par les admins
+      const visibleLabel = {};
+      units.forEach(u => { if (u.members.length > 1) u.members.forEach(m => { visibleLabel[m.id] = u.groupLabel; }); });
+
+      // Liens cachés "toujours ensemble" (god mode) : on fusionne les blocs concernés, sans libellé
+      togetherPairs().forEach(r => {
+        const ua = units.find(u => u.members.some(m => m.id === r.a));
+        const ub = units.find(u => u.members.some(m => m.id === r.b));
+        if (!ua || !ub || ua === ub) return;
+        ua.members = ua.members.concat(ub.members);
+        ua.hasGoalie = ua.hasGoalie || ub.hasGoalie;
+        ua.hasDef = ua.hasDef || ub.hasDef;
+        units.splice(units.indexOf(ub), 1);
+      });
+      units.forEach(u => { u.totalScore = u.members.reduce((s, m) => s + effScore(m), 0); });
 
       // 2. Séparer les unités contenant un Gardien pour garantir 1 goal par équipe si possible
       const goalieUnits = units.filter(u => u.hasGoalie);
@@ -1990,8 +2558,8 @@
       const teams = teamBuckets.map((bucket, idx) => {
         const flatPlayers = bucket.flatMap(u => u.members.map(m => ({
           ...m,
-          isLinked: u.members.length > 1,
-          groupLabel: u.groupLabel
+          isLinked: !!visibleLabel[m.id],
+          groupLabel: visibleLabel[m.id] || null
         })));
         return {
           index: idx,
@@ -2019,8 +2587,8 @@
     // Force d'une équipe : joueurs de champ + le meilleur gardien pur seulement
     // (les gardiens remplaçants ne sont pas sur la glace en même temps)
     function teamStrength(members) {
-      const goalieScores = members.filter(isPureGoalie).map(m => m.score);
-      const skaterSum = members.filter(m => !isPureGoalie(m)).reduce((s, m) => s + m.score, 0);
+      const goalieScores = members.filter(isPureGoalie).map(effScore);
+      const skaterSum = members.filter(m => !isPureGoalie(m)).reduce((s, m) => s + effScore(m), 0);
       return skaterSum + (goalieScores.length ? Math.max(...goalieScores) : 0);
     }
 
@@ -2128,6 +2696,9 @@
         (numTeams === 0 || state.variant ? ' hidden' : '');
       // Pendant la comparaison d'une variante, on ne change pas les couleurs
       document.getElementById('btn-swap-colors').classList.toggle('hidden', !!state.variant || numTeams < 2);
+      document.getElementById('btn-late').classList.toggle('hidden', !!state.variant || numTeams === 0);
+      if (state.variant || numTeams === 0) document.getElementById('late-panel').classList.add('hidden');
+      renderHistory();
 
       if (numTeams === 0) {
         statusEl.innerHTML = '';
@@ -2188,21 +2759,29 @@
       }
 
       // ----- Liste en cours -----
+      const entry = locked && session.canEdit ? todayEntry() : null;
+      const feedbackCard = entry ? `
+        <div class="no-print mt-3 p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
+          <p class="text-sm font-bold text-slate-900">🏁 Après le match : c'était équilibré ?</p>
+          <p class="text-xs text-slate-500 mt-0.5 mb-2.5">Votre ressenti, pas le score. Il sert à repérer les notes à corriger.</p>
+          <div class="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">${feedbackButtons(entry, false)}</div>
+        </div>` : '';
       statusEl.innerHTML = locked
         ? `<div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-sm text-emerald-900">
              <strong>✅ Équipes validées</strong>${session.canEdit ? ' — liste verrouillée : « Générer » et « Proposer une variante » font une proposition à comparer, sans l\'écraser.' : ''}
-           </div>`
+           </div>${feedbackCard}`
         : (SHARED && !session.canEdit
             ? `<div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-sm text-amber-900"><strong>⏳ Équipes provisoires</strong> — pas encore validées, elles peuvent encore changer.</div>`
             : '');
       container.innerHTML = renderTeamCards(state.generatedTeams, {
-        editable: session.canEdit && !locked, colors: session.canEdit, moved: null, showScores
+        editable: session.canEdit && !locked, colors: session.canEdit, moved: null, showScores,
+        absent: session.canEdit
       });
     }
 
     // Cartes d'équipes. editable : déplacement de joueurs ; colors : choix de la couleur ;
     // moved : joueurs qui changent d'équipe dans une variante
-    function renderTeamCards(teams, { editable, colors, moved, showScores }) {
+    function renderTeamCards(teams, { editable, colors, moved, showScores, absent }) {
       const numTeams = teams.length;
       return teams.map((team, tIdx) => {
         const style = teamStyle(team, tIdx);
@@ -2251,6 +2830,7 @@
                     <div class="min-w-0">
                       <div class="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                         <span class="truncate">${escapeHtml(p.name)}</span>
+                        ${showScores ? boostBadge(p) : ''}
                         ${moved && moved.has(p.id) ? '<span title="Change d\'équipe par rapport à la liste actuelle" class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-sky-100 text-sky-800">↔ change</span>' : ''}
                         ${p.isLinked ? `<span class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-900">🔗 ${escapeHtml(p.groupLabel || 'Lié')}</span>` : ''}
                       </div>
@@ -2264,6 +2844,10 @@
 
                   <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
                     ${showScores ? `<span class="text-xs font-bold text-slate-700 bg-slate-100 px-2 py-1 rounded-lg">${p.score}</span>` : ''}
+                    ${absent ? `
+                      <button onclick="markAbsent('${p.id}')" title="Absent : retirer de l'équipe"
+                        class="no-print w-9 h-9 flex items-center justify-center rounded-lg text-slate-300 hover:text-red-600 hover:bg-red-50 text-sm">✕</button>
+                    ` : ''}
                     ${numTeams === 2 && editable ? `
                       <button onclick="movePlayerToTeam('${p.id}', ${tIdx}, ${1 - tIdx})"
                         title="Passer en équipe ${teamStyle(teams[1 - tIdx], 1 - tIdx).name}"
@@ -2343,6 +2927,7 @@
 
     function refreshAllUI() {
       updateBadges();
+      renderRatingAlerts();
       renderClubList();
       renderSessionView();
     }
@@ -2353,6 +2938,7 @@
       }[m]));
     }
 
+    updateBoostFields(null);
     init().then(() => { if (!state.currentTab) switchTab('club'); });
   </script>
 </body>
