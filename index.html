@@ -94,7 +94,7 @@
           <span>3. Équipes</span>
         </button>
         <button onclick="switchTab('rules')" id="tab-rules" class="super-only tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 text-slate-300 hover:text-white">
-          <span>🛡️ Règles</span>
+          <span>🛡️ Super admin</span>
         </button>
       </nav>
       </div>
@@ -430,7 +430,22 @@
     </section>
 
     <!-- ==================== ONGLET 4 : RÈGLES CACHÉES (SUPER ADMIN) ==================== -->
-    <section id="view-rules" class="hidden super-only space-y-4 sm:space-y-5 max-w-2xl">
+    <section id="view-rules" class="hidden super-only space-y-4 sm:space-y-5 max-w-3xl">
+      <!-- Tier list : noter les joueurs par niveau -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+        <div class="flex items-start justify-between gap-3 mb-1">
+          <h2 class="text-base font-bold text-slate-900">🏆 Tier list des joueurs</h2>
+          <span id="tier-saved" class="text-[11px] font-semibold text-slate-400"></span>
+        </div>
+        <p class="text-xs text-slate-500 mb-3">
+          <span class="sm:hidden">Touchez un joueur, puis la ligne où le placer.</span>
+          <span class="hidden sm:inline">Glissez un joueur dans une ligne (ou cliquez le joueur puis la ligne).</span>
+          La note est mise à jour tout de suite.
+        </p>
+        <div id="tier-filters" class="flex gap-1.5 overflow-x-auto pb-2 -mx-1 px-1"></div>
+        <div id="tier-list" class="space-y-2 mt-1"></div>
+      </div>
+
       <div class="bg-slate-900 text-white rounded-2xl p-4 sm:p-5">
         <h2 class="text-base font-bold">🛡️ Règles cachées</h2>
         <p class="text-xs text-slate-300 mt-1 leading-relaxed">
@@ -485,7 +500,7 @@
     </button>
     <button onclick="switchTab('rules')" id="mtab-rules" class="super-only flex flex-col items-center justify-center gap-0.5 pt-2 pb-1.5 min-h-[60px] text-slate-500 text-[11px] font-bold">
       <span class="nav-icon px-4 py-0.5 rounded-full text-lg leading-6">🛡️</span>
-      Règles
+      Super
     </button>
   </nav>
 
@@ -836,7 +851,7 @@
         await pullState();
         refreshAfterRemote();
         showToast(isSuper()
-          ? '🛡️ Mode super admin : onglet « Règles » disponible.'
+          ? '🛡️ Mode super admin : onglet « Super » (tier list et règles) disponible.'
           : '🔓 Mode éditeur activé : vos modifications sont partagées.');
       } catch (err) {
         showToast('⚠️ Impossible de vérifier le code (connexion ?).');
@@ -1595,8 +1610,109 @@
       if (await saveRules()) showToast('Règle supprimée.');
     }
 
+    // ==================== TIER LIST (SUPER ADMIN) ====================
+    // Les scores correspondent aux notes d'origine (sur 3 et demi-points)
+    const TIERS = [
+      { key: 'S', score: 100, label: 'Le top',    cls: 'bg-red-500' },
+      { key: 'A', score: 83,  label: 'Très bon',  cls: 'bg-orange-500' },
+      { key: 'B', score: 67,  label: 'Bon',       cls: 'bg-amber-400' },
+      { key: 'C', score: 50,  label: 'Moyen',     cls: 'bg-lime-500' },
+      { key: 'D', score: 33,  label: 'Débutant',  cls: 'bg-sky-500' }
+    ];
+    const tierUI = { selected: null, filter: 'all' };
+
+    // Tier le plus proche d'un score (les scores saisis à la main tombent dans la ligne la plus proche)
+    function tierOf(score) {
+      return TIERS.reduce((best, t) => Math.abs(t.score - score) < Math.abs(best.score - score) ? t : best);
+    }
+
+    function setTierFilter(f) {
+      tierUI.filter = f;
+      tierUI.selected = null;
+      renderTierList();
+    }
+
+    function tierSelect(id) {
+      tierUI.selected = tierUI.selected === id ? null : id;
+      renderTierList();
+    }
+
+    function tierDrop(key, id = tierUI.selected) {
+      const tier = TIERS.find(t => t.key === key);
+      const p = state.players.find(x => x.id === id);
+      if (!tier || !p) {
+        if (!id) showToast('Touchez d\'abord un joueur.');
+        return;
+      }
+      tierUI.selected = null;
+      if (p.score !== tier.score) {
+        p.score = tier.score;
+        saveState();
+        refreshAllUI();
+        const saved = document.getElementById('tier-saved');
+        saved.textContent = `✓ ${p.name} → ${tier.key} (${tier.score})`;
+      }
+      renderTierList();
+    }
+
+    function tierDragStart(ev, id) {
+      ev.dataTransfer.setData('text/plain', id);
+      ev.dataTransfer.effectAllowed = 'move';
+    }
+
+    function tierDropEvent(ev, key) {
+      ev.preventDefault();
+      ev.currentTarget.classList.remove('ring-2', 'ring-sky-400');
+      const id = ev.dataTransfer.getData('text/plain');
+      if (id) tierDrop(key, id);
+    }
+
+    function renderTierList() {
+      const listEl = document.getElementById('tier-list');
+      if (!listEl || !isSuper()) return;
+
+      const filters = [['all', 'Tous'], ['G', '🥅 Gardiens'], ['D', '🛡️ Déf.'], ['C', '🎯 Centres'], ['A', '⚡ Ailiers']];
+      document.getElementById('tier-filters').innerHTML = filters.map(([f, label]) => `
+        <button onclick="setTierFilter('${f}')"
+          class="shrink-0 min-h-[36px] px-3 rounded-full text-xs font-bold border transition ${tierUI.filter === f ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300'}">
+          ${label}
+        </button>`).join('');
+
+      const players = state.players
+        .filter(p => !p.isGuest)
+        .filter(p => tierUI.filter === 'all' || p.positions.includes(tierUI.filter))
+        .sort((x, y) => (y.score - x.score) || x.name.localeCompare(y.name));
+
+      listEl.innerHTML = TIERS.map(t => {
+        const inTier = players.filter(p => tierOf(p.score).key === t.key);
+        const target = tierUI.selected && !inTier.some(p => p.id === tierUI.selected);
+        return `
+          <div onclick="tierDrop('${t.key}')"
+            ondragover="event.preventDefault(); this.classList.add('ring-2','ring-sky-400')"
+            ondragleave="this.classList.remove('ring-2','ring-sky-400')"
+            ondrop="tierDropEvent(event, '${t.key}')"
+            class="flex items-stretch rounded-xl border overflow-hidden cursor-pointer transition ${target ? 'border-sky-400 bg-sky-50/60' : 'border-slate-200 bg-slate-50'}">
+            <div class="${t.cls} w-14 sm:w-16 shrink-0 flex flex-col items-center justify-center text-white py-2">
+              <span class="text-xl font-black leading-none">${t.key}</span>
+              <span class="text-[10px] font-bold opacity-90 mt-0.5">${t.score}</span>
+            </div>
+            <div class="flex-1 min-w-0 p-2 flex flex-wrap gap-1.5 items-center min-h-[52px]">
+              ${inTier.length === 0 ? `<span class="text-[11px] text-slate-400 italic px-1">${t.label}${target ? ' — toucher pour placer ici' : ''}</span>` : ''}
+              ${inTier.map(p => `
+                <button draggable="true" ondragstart="tierDragStart(event, '${p.id}')"
+                  onclick="event.stopPropagation(); tierSelect('${p.id}')"
+                  class="min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${tierUI.selected === p.id ? 'bg-sky-600 border-sky-600 text-white shadow-md scale-105' : 'bg-white border-slate-300 text-slate-800'}">
+                  ${escapeHtml(p.name)}
+                  <span class="text-[10px] font-semibold ${tierUI.selected === p.id ? 'text-sky-100' : 'text-slate-400'}">${p.positions.join('/')}${p.score !== t.score ? ' · ' + p.score : ''}</span>
+                </button>`).join('')}
+            </div>
+          </div>`;
+      }).join('');
+    }
+
     function renderRulesView() {
       if (!isSuper()) return;
+      renderTierList();
       const clubPlayers = state.players.filter(p => !p.isGuest).sort((x, y) => x.name.localeCompare(y.name));
       const options = '<option value="">— Choisir —</option>' +
         clubPlayers.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
