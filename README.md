@@ -40,24 +40,7 @@ Si ces deux valeurs restent vides, l'app fonctionne en **mode local** (données 
 ### 4. Remplir l'effectif
 Ouvrir le site → **🔒 Code club** → entrer le code → onglet **1. Effectif Club** → **⬆️ Importer JSON** → choisir `players.json` (depuis votre ordinateur). C'est enregistré pour tout le monde.
 
-### 5. Super admin et règles cachées (facultatif)
-1. Dans Supabase → **SQL Editor** → **New query**, coller `supabase-superadmin.sql`.
-2. **Tout en bas, remplacer `MON-CODE-SUPER` par un code différent du code du club**, puis **Run**.
-3. Sur le site, **🔒 Code** → entrer le code super admin : le bouton devient **🛡️ Super admin** et un onglet **🛡️ Règles** apparaît.
-
-**Tier list** (onglet 🛡️ Super) : ranger les joueurs en S / A / B / C / D (100 / 83 / 67 / 50 / 33) en touchant un joueur puis une ligne (ou par glisser-déposer sur ordinateur). Filtre par poste pour comparer les gardiens entre eux, les défenseurs entre eux, etc.
-
-Règles « ne jamais mettre dans la même équipe » : l'algorithme les fait passer avant l'équilibre des forces, pour Générer comme pour les variantes.
-- **Joueurs (sans code)** : ne reçoivent rien.
-- **Admins (code du club)** : reçoivent seulement les paires d'identifiants, sans les notes, pour que la génération les respecte. Rien ne les affiche.
-- **Super admin** : voit et modifie tout ; l'onglet Règles signale si la liste actuelle viole une règle (par exemple après un déplacement manuel).
-
-> Limite : un admin qui ouvre les outils de développement du navigateur pourrait retrouver les paires (pas les notes).
-
-Types de règles cachées : **🚫 Séparer** et **🤝 Ensemble** (sans « 🔗 » visible).
-> Si `supabase-superadmin.sql` a déjà été lancé avant cette version : relancez-le **sans les 3 dernières lignes** (code super admin) pour mettre à jour les fonctions.
-
-### Côté admins
+## Fonctions pour les responsables
 - **Forme du moment** (fiche joueur, onglet Effectif) : bonus/malus de −30 à +30 pendant 1 semaine à 2 mois (blessure, reprise, grande forme). La vraie note ne change pas ; un badge 📈/📉 s'affiche ; les joueurs sans code ne le voient pas.
 - **Ressenti après match** : une fois la liste validée, l'onglet Équipes demande « c'était équilibré ? » (Serré / Équipe X trop forte). Tout est gardé dans **📅 Historique des séances** (on peut y ajouter un ressenti oublié).
 - **🔔 Notes à vérifier** (onglet Effectif) : un joueur dans l'équipe trop forte (ou trop faible) au moins 4 fois et 80 % du temps est signalé. « Monter » / « Descendre » ou « Ignorer » remettent son compteur à zéro.
