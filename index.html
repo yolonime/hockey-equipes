@@ -1,0 +1,1712 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>PuckBalancer — Équilibrage Hockey Loisir</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .ice-pattern {
+      background-color: #0f172a;
+      background-image: radial-gradient(circle at 85% 15%, rgba(14, 165, 233, 0.22), transparent 45%),
+                        radial-gradient(circle at 15% 85%, rgba(239, 68, 68, 0.14), transparent 40%);
+    }
+    /* Mode consultation (base partagée sans code) */
+    body.read-only #tab-club,
+    body.read-only #tab-session,
+    body.read-only .edit-only { display: none !important; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- HEADER -->
+  <header class="ice-pattern text-white shadow-lg no-print">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-2xl">
+          🏒
+        </div>
+        <div>
+          <h1 class="text-xl font-extrabold tracking-tight flex items-center gap-2">
+            PuckBalancer
+            <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">
+              Hockey Loisir
+            </span>
+          </h1>
+          <p class="text-xs text-slate-300">Gestion d'effectif, multi-postes, lignes & alignements équilibrés</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+      <div class="flex items-center gap-2">
+        <span id="sync-status" class="text-[11px] font-semibold text-slate-300 whitespace-nowrap"></span>
+        <button id="btn-club-code" onclick="openCodeModal()" class="hidden px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold whitespace-nowrap"></button>
+      </div>
+
+      <!-- NAVIGATION ONGLETS -->
+      <nav class="flex bg-slate-800/80 p-1 rounded-xl border border-slate-700/80 self-start sm:self-auto">
+        <button onclick="switchTab('club')" id="tab-club" class="tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 bg-sky-500 text-white shadow">
+          <span>1. Effectif Club</span>
+          <span id="badge-club" class="px-1.5 py-0.2 rounded-full bg-white/20 text-[11px]">0</span>
+        </button>
+        <button onclick="switchTab('session')" id="tab-session" class="tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 text-slate-300 hover:text-white">
+          <span>2. Présents & Lignes</span>
+          <span id="badge-present" class="px-1.5 py-0.2 rounded-full bg-slate-700 text-[11px]">0</span>
+        </button>
+        <button onclick="switchTab('teams')" id="tab-teams" class="tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 text-slate-300 hover:text-white">
+          <span>3. Équipes</span>
+        </button>
+      </nav>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENU PRINCIPAL -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+
+    <!-- BANDEAU MODE CONSULTATION -->
+    <div id="readonly-banner" class="hidden no-print mb-5 p-3.5 rounded-2xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-3">
+      <p class="text-sm text-sky-900"><strong>Mode consultation</strong> : tu vois les équipes du jour. Pour modifier l'effectif ou faire les équipes, entre le code du club.</p>
+      <button onclick="openCodeModal()" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">🔒 Entrer le code</button>
+    </div>
+
+    <!-- ==================== ONGLET 1 : EFFECTIF CLUB ==================== -->
+    <section id="view-club" class="space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- FORMULAIRE AJOUT / EDITION -->
+        <div class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 h-fit">
+          <div class="flex items-center justify-between mb-4">
+            <h2 id="form-title" class="text-base font-bold text-slate-900">Ajouter un joueur au club</h2>
+            <button id="btn-cancel-edit" onclick="resetPlayerForm()" class="hidden text-xs font-medium text-slate-500 hover:text-slate-800 underline">
+              Annuler
+            </button>
+          </div>
+
+          <form id="player-form" onsubmit="savePlayer(event)" class="space-y-4">
+            <input type="hidden" id="edit-player-id" value="" />
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nom / Surnom</label>
+              <input type="text" id="player-name" required placeholder="Ex: Maxime L."
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </div>
+
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-xs font-semibold text-slate-700">Niveau / Score (1 à 100)</label>
+                <span id="score-display" class="text-sm font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded-md">50</span>
+              </div>
+              <input type="range" id="player-score-range" min="10" max="100" value="50"
+                oninput="document.getElementById('player-score').value=this.value; document.getElementById('score-display').textContent=this.value"
+                class="w-full accent-sky-600 cursor-pointer" />
+              <div class="flex items-center justify-between gap-2 mt-1.5">
+                <span class="text-[11px] text-slate-400">Débutant (20) • Confirmé (60) • Élite (90)</span>
+                <input type="number" id="player-score" min="1" max="100" value="50" required
+                  oninput="document.getElementById('player-score-range').value=this.value; document.getElementById('score-display').textContent=this.value"
+                  class="w-16 px-2 py-1 text-xs font-semibold border border-slate-300 rounded-lg text-center" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Postes possibles (multi-choix)</label>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="pos" value="A" class="peer sr-only" checked />
+                  <div class="p-2.5 rounded-xl border border-slate-200 peer-checked:border-emerald-500 peer-checked:bg-emerald-50 text-xs font-semibold flex items-center justify-between transition">
+                    <span>⚡ Ailier (A)</span>
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="pos" value="C" class="peer sr-only" />
+                  <div class="p-2.5 rounded-xl border border-slate-200 peer-checked:border-sky-500 peer-checked:bg-sky-50 text-xs font-semibold flex items-center justify-between transition">
+                    <span>🎯 Centre (C)</span>
+                    <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="pos" value="D" class="peer sr-only" />
+                  <div class="p-2.5 rounded-xl border border-slate-200 peer-checked:border-indigo-500 peer-checked:bg-indigo-50 text-xs font-semibold flex items-center justify-between transition">
+                    <span>🛡️ Défenseur (D)</span>
+                    <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="pos" value="G" class="peer sr-only" />
+                  <div class="p-2.5 rounded-xl border border-slate-200 peer-checked:border-amber-500 peer-checked:bg-amber-50 text-xs font-semibold flex items-center justify-between transition">
+                    <span>🥅 Gardien (G)</span>
+                    <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <button type="submit" id="btn-submit-player"
+              class="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm shadow transition">
+              + Enregistrer le joueur
+            </button>
+          </form>
+
+          <!-- SAUVEGARDE / PARTAGE JSON -->
+          <div class="mt-6 pt-5 border-t border-slate-100 space-y-2">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Sauvegarde & Partage Club</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="exportClubJSON()" class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5">
+                ⬇️ Exporter JSON
+              </button>
+              <label class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer">
+                ⬆️ Importer JSON
+                <input type="file" accept=".json" onchange="importClubJSON(event)" class="hidden" />
+              </label>
+            </div>
+            <button id="btn-reload-repo" onclick="confirmReloadFromRepo()" class="w-full px-3 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800">
+              🔄 Recharger l'effectif officiel (players.json)
+            </button>
+            <button onclick="askConfirm('Remplacer tout l\'effectif par l\'exemple de 16 joueurs ?').then(ok => ok && loadDemoRoster())" class="w-full py-1.5 text-[11px] text-slate-400 hover:text-sky-600 transition">
+              Réinitialiser avec un effectif d'exemple (16 joueurs)
+            </button>
+          </div>
+        </div>
+
+        <!-- LISTE DES JOUEURS DU CLUB -->
+        <div class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Base de données des joueurs</h2>
+              <p id="storage-hint" class="text-xs text-slate-500">Enregistrée automatiquement sur cet appareil.</p>
+            </div>
+            <div class="flex gap-2">
+              <input type="text" id="search-club" oninput="renderClubList()" placeholder="Rechercher..."
+                class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500" />
+              <select id="filter-pos" onchange="renderClubList()"
+                class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium bg-white">
+                <option value="ALL">Tous postes</option>
+                <option value="G">Gardiens (G)</option>
+                <option value="D">Défenseurs (D)</option>
+                <option value="C">Centres (C)</option>
+                <option value="A">Ailiers (A)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="club-list" class="divide-y divide-slate-100 max-h-[540px] overflow-y-auto pr-1">
+            <!-- Rempli par JS -->
+          </div>
+
+          <div class="mt-4 pt-4 border-t border-slate-100 flex justify-end">
+            <button onclick="switchTab('session')" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold shadow-sm transition">
+              Passer à l'appel des présents →
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ==================== ONGLET 2 : PRÉSENTS & LIGNES ==================== -->
+    <section id="view-session" class="hidden space-y-6">
+      
+      <!-- COMPTEUR EN DIRECT DES POSTES DISPONIBLES -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">Total Présents</div>
+          <div id="stat-total" class="text-2xl font-extrabold text-slate-900 mt-0.5">0</div>
+        </div>
+        <div class="bg-amber-50/70 p-3.5 rounded-2xl border border-amber-200/80">
+          <div class="text-xs text-amber-800 font-semibold">🥅 Gardiens dispo</div>
+          <div id="stat-g" class="text-2xl font-extrabold text-amber-900 mt-0.5">0</div>
+        </div>
+        <div class="bg-indigo-50/70 p-3.5 rounded-2xl border border-indigo-200/80">
+          <div class="text-xs text-indigo-800 font-semibold">🛡️ Défenseurs dispo</div>
+          <div id="stat-d" class="text-2xl font-extrabold text-indigo-900 mt-0.5">0</div>
+        </div>
+        <div class="bg-sky-50/70 p-3.5 rounded-2xl border border-sky-200/80">
+          <div class="text-xs text-sky-800 font-semibold">🎯 Centres dispo</div>
+          <div id="stat-c" class="text-2xl font-extrabold text-sky-900 mt-0.5">0</div>
+        </div>
+        <div class="bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-200/80 col-span-2 sm:col-span-1">
+          <div class="text-xs text-emerald-800 font-semibold">⚡ Ailiers dispo</div>
+          <div id="stat-a" class="text-2xl font-extrabold text-emerald-900 mt-0.5">0</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- COCHER LES PRÉSENTS -->
+        <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Qui est sur la glace ce soir ?</h2>
+              <p class="text-xs text-slate-500">Cliquez sur les joueurs présents pour la séance.</p>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="selectAllPresent(true)" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">
+                Tout cocher
+              </button>
+              <button onclick="selectAllPresent(false)" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">
+                Tout décocher
+              </button>
+            </div>
+          </div>
+
+          <!-- AJOUT RAPIDE INVITÉ -->
+          <form onsubmit="addGuestPlayer(event)" class="flex flex-wrap sm:flex-nowrap gap-2 mb-4 p-2.5 bg-slate-50 rounded-xl border border-slate-200/80">
+            <input type="text" id="guest-name" placeholder="Invité ponctuel (ex: Paul)" required
+              class="flex-1 min-w-[130px] px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white" />
+            <input type="number" id="guest-score" value="50" min="1" max="100" title="Score"
+              class="w-16 px-2 py-1.5 rounded-lg border border-slate-300 text-xs text-center bg-white font-semibold" />
+            <select id="guest-pos" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white font-medium">
+              <option value="A">Ailier (A)</option>
+              <option value="C">Centre (C)</option>
+              <option value="D">Défenseur (D)</option>
+              <option value="G">Gardien (G)</option>
+            </select>
+            <button type="submit" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold whitespace-nowrap">
+              + Invité
+            </button>
+          </form>
+
+          <input type="search" id="search-attendance" oninput="renderAttendanceList()" placeholder="🔍 Rechercher un joueur..."
+            class="w-full mb-3 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+
+          <div id="attendance-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[420px] overflow-y-auto pr-1">
+            <!-- Rempli par JS -->
+          </div>
+        </div>
+
+        <!-- GROUPES / LIGNES OBLIGATOIRES (SÉLECTION ILLIMITÉE) & PARAMÈTRES MATCH -->
+        <div class="lg:col-span-5 space-y-5">
+          
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div class="flex items-center justify-between mb-1">
+              <h2 class="text-base font-bold text-slate-900">🔗 Joueurs inséparables</h2>
+              <span id="link-selection-count" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                0 sélectionné
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 mb-3">
+              Cochez <strong>autant de joueurs que vous voulez</strong> (duo, trio, ou une ligne complète de 5/6 joueurs) pour les garder dans la même équipe.
+            </p>
+
+            <input type="search" id="search-link" oninput="renderLinkPicker()" placeholder="🔍 Rechercher..."
+              class="w-full mb-2 px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
+
+            <!-- GRILLE DE SÉLECTION MULTI-JOUEURS -->
+            <div id="link-picker-list" class="grid grid-cols-2 gap-1.5 max-h-44 overflow-y-auto p-2 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+              <!-- Rempli par JS -->
+            </div>
+
+            <div class="flex gap-2 mb-3">
+              <button type="button" onclick="addConstraintGroup()" class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition">
+                + Lier la sélection (<span id="btn-link-count">0</span>)
+              </button>
+              <button type="button" onclick="clearLinkSelection()" class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600">
+                Vider
+              </button>
+            </div>
+
+            <div id="groups-list" class="space-y-2">
+              <!-- Groupes actifs -->
+            </div>
+          </div>
+
+          <!-- CONFIGURATION DU MATCH -->
+          <div class="bg-slate-900 text-white rounded-2xl shadow-md p-5 space-y-4">
+            <h2 class="text-base font-bold">⚙️ Paramètres de la séance</h2>
+            
+            <div class="flex items-center justify-between">
+              <label class="text-xs text-slate-300 font-medium">Nombre d'équipes à former</label>
+              <select id="num-teams" class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-sm font-bold text-white">
+                <option value="2" selected>2 équipes (Match classique)</option>
+                <option value="3">3 équipes (Tournoi tournant)</option>
+                <option value="4">4 équipes (Mini-tournoi)</option>
+              </select>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-800/80 border border-slate-700/70 text-xs text-slate-300 leading-relaxed">
+              <strong class="text-sky-400">Structure cible par bloc :</strong> 1 Gardien + 2 Défenseurs + 1 Centre + 2 Ailiers. Les groupes liés (duos ou lignes entières) sont gardés intacts en priorité.
+            </div>
+
+            <button onclick="generateBalancedTeams()" class="w-full py-3.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
+              <span>⚡ Générer les équipes équilibrées</span>
+            </button>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ONGLET 3 : RÉSULTAT ÉQUIPES ==================== -->
+    <section id="view-teams" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div class="flex items-center gap-3">
+          <button onclick="switchTab('session')" class="edit-only px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+            ← Modifier présents / lignes
+          </button>
+          <div id="balance-summary" class="text-xs font-semibold text-slate-600"></div>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button onclick="swapTeamColors()" class="edit-only px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">
+            ⇄ Inverser les couleurs
+          </button>
+          <button onclick="generateBalancedTeams(true)" class="edit-only px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">
+            🎲 Proposer une variante
+          </button>
+          <button onclick="copyTeamsToClipboard()" id="btn-copy" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm transition">
+            📋 Copier pour WhatsApp / Discord
+          </button>
+          <button onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition">
+            🖨️ Imprimer feuille
+          </button>
+        </div>
+      </div>
+
+      <div id="teams-container" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- Cartes d'équipes générées par JS -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FENÊTRE DE CONFIRMATION -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5">
+      <p id="confirm-msg" class="text-sm font-semibold text-slate-900"></p>
+      <div class="mt-5 flex justify-end gap-2">
+        <button id="confirm-no" class="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700">Annuler</button>
+        <button id="confirm-yes" class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-bold">Confirmer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FENÊTRE CODE DU CLUB -->
+  <div id="code-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 items-center justify-center p-4 no-print">
+    <form onsubmit="submitClubCode(event)" class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5">
+      <h2 class="text-base font-bold text-slate-900">Code du club</h2>
+      <p class="text-xs text-slate-500 mt-1">Permet de modifier l'effectif, les présents et les équipes pour tout le monde, et de voir les scores.</p>
+      <input type="password" id="code-input" autocomplete="current-password" placeholder="Code"
+        class="mt-4 w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base focus:outline-none focus:ring-2 focus:ring-sky-500" />
+      <p id="code-error" class="hidden mt-2 text-xs font-semibold text-red-600">Code incorrect.</p>
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" onclick="closeCodeModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700">Annuler</button>
+        <button type="submit" class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-bold">Valider</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-xl border border-slate-700 opacity-0 pointer-events-none transition-opacity duration-200 z-50">
+  </div>
+
+  <script>
+    // ==================== ÉTAT GLOBAL & STOCKAGE ====================
+    const STORAGE_KEY = 'puckbalancer_club_v1';
+    const POS_META = {
+      G: { label: 'Gardien', short: 'G', badge: 'bg-amber-100 text-amber-800 border-amber-200', order: 1 },
+      D: { label: 'Défenseur', short: 'D', badge: 'bg-indigo-100 text-indigo-800 border-indigo-200', order: 2 },
+      C: { label: 'Centre', short: 'C', badge: 'bg-sky-100 text-sky-800 border-sky-200', order: 3 },
+      A: { label: 'Ailier', short: 'A', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200', order: 4 }
+    };
+
+    // Couleurs de maillot disponibles (l'emoji sert dans la copie WhatsApp)
+    const TEAM_STYLES = [
+      { name: 'Blanc',  emoji: '⚪', header: 'bg-slate-100 text-slate-900 border-b border-slate-200' },
+      { name: 'Noir',   emoji: '⚫', header: 'bg-slate-900 text-white' },
+      { name: 'Rouge',  emoji: '🔴', header: 'bg-red-700 text-white' },
+      { name: 'Jaune',  emoji: '🟡', header: 'bg-amber-400 text-slate-950' },
+      { name: 'Bleu',   emoji: '🔵', header: 'bg-blue-700 text-white' },
+      { name: 'Vert',   emoji: '🟢', header: 'bg-emerald-700 text-white' },
+      { name: 'Orange', emoji: '🟠', header: 'bg-orange-500 text-white' },
+      { name: 'Violet', emoji: '🟣', header: 'bg-violet-700 text-white' }
+    ];
+    const DEFAULT_TEAM_COLORS = [0, 1, 2, 3]; // Blanc, Noir, Rouge, Jaune
+
+    function teamColorIdx(team, tIdx) {
+      const c = Number(team && team.color);
+      return Number.isInteger(c) && TEAM_STYLES[c] ? c : DEFAULT_TEAM_COLORS[tIdx % DEFAULT_TEAM_COLORS.length];
+    }
+    function teamStyle(team, tIdx) {
+      return TEAM_STYLES[teamColorIdx(team, tIdx)];
+    }
+    function teamName(team, tIdx) {
+      return 'Équipe ' + teamStyle(team, tIdx).name;
+    }
+
+    // Change la couleur d'une équipe ; si une autre équipe l'avait déjà, elles échangent
+    function setTeamColor(tIdx, colorIdx) {
+      const teams = state.generatedTeams;
+      const old = teamColorIdx(teams[tIdx], tIdx);
+      teams.forEach((t, i) => { t.color = teamColorIdx(t, i); });
+      const other = teams.findIndex((t, i) => i !== tIdx && t.color === colorIdx);
+      if (other !== -1) teams[other].color = old;
+      teams[tIdx].color = colorIdx;
+      saveState();
+      renderTeamsView();
+    }
+
+    // Inverse les couleurs (2 équipes) ou les fait tourner (3-4 équipes)
+    function swapTeamColors() {
+      const teams = state.generatedTeams;
+      if (teams.length < 2) return;
+      const colors = teams.map((t, i) => teamColorIdx(t, i));
+      colors.unshift(colors.pop());
+      teams.forEach((t, i) => { t.color = colors[i]; });
+      saveState();
+      renderTeamsView();
+      showToast('⇄ Couleurs inversées');
+    }
+
+    let state = {
+      players: [],        // { id, name, score, positions: ['A','C'], isGuest?: boolean }
+      presentIds: [],     // Liste des IDs présents
+      groups: [],         // Liste de tableaux d'IDs liés (taille illimitée) : [['id1', 'id2', ...], ...]
+      pendingLinkIds: [], // Sélection en cours dans l'interface de liaison
+      generatedTeams: []  // Dernier tirage généré
+    };
+
+    // ==================== BASE PARTAGÉE (SUPABASE) ====================
+    // Renseignez ces 2 valeurs (Supabase > Project Settings > API) pour partager
+    // les données entre tous les utilisateurs. Laissées vides = mode local (cet appareil seulement).
+    // La clé "anon" / "publishable" est faite pour être publique : la base est protégée par le code du club.
+    const SUPABASE_URL = 'https://kewsbvwxwxiaxsqftccf.supabase.co/rest/v1/';
+    const SUPABASE_KEY = 'sb_publishable__58Ad4PjWu3LUacv7dKCow_8c0vzutv';
+
+    const SHARED = Boolean(SUPABASE_URL && SUPABASE_KEY);
+    const CODE_KEY = 'puckbalancer_club_code';
+    const POLL_MS = 15000;
+
+    const session = {
+      code: '',          // code du club saisi sur cet appareil
+      canEdit: !SHARED,  // en mode local, on peut tout modifier
+      version: -1,       // version de la base connue localement
+      saveTimer: null,
+      saving: false,
+      dirty: false,      // modifications locales pas encore envoyées
+      online: true
+    };
+
+    // Les scores sont visibles en mode local, ou avec le code du club
+    function canSeeScores() { return session.canEdit; }
+
+    function localGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+    function localSet(key, val) { try { localStorage.setItem(key, val); } catch (e) { /* ignoré */ } }
+    function localDel(key) { try { localStorage.removeItem(key); } catch (e) { /* ignoré */ } }
+
+    async function rpc(fn, body = {}) {
+      const headers = { 'Content-Type': 'application/json', apikey: SUPABASE_KEY };
+      // Ancienne clé "anon" (JWT) : à passer aussi en Authorization
+      if (SUPABASE_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + SUPABASE_KEY;
+      const res = await fetch(`${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/${fn}`, {
+        method: 'POST', headers, body: JSON.stringify(body), cache: 'no-store'
+      });
+      if (!res.ok) {
+        let msg = 'HTTP ' + res.status;
+        try { msg = (await res.json()).message || msg; } catch (e) { /* ignoré */ }
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
+      }
+      return res.json();
+    }
+
+    // Ce qui est partagé entre tous les utilisateurs
+    function sharedSnapshot() {
+      return {
+        players: state.players,
+        presentIds: state.presentIds,
+        groups: state.groups,
+        generatedTeams: state.generatedTeams,
+        numTeams: Number(document.getElementById('num-teams').value) || 2
+      };
+    }
+
+    function sanitizeTeams(teams) {
+      if (!Array.isArray(teams)) return [];
+      return teams.slice(0, 4).map((t, idx) => ({
+        index: idx,
+        color: teamColorIdx(t, idx),
+        roster: (Array.isArray(t && t.roster) ? t.roster : []).map((p, i) => {
+          const base = sanitizePlayer(p, `t${idx}_${i}`);
+          return {
+            ...base,
+            assignedPos: POS_META[p.assignedPos] ? p.assignedPos : base.positions[0],
+            isFallback: !!p.isFallback,
+            isBackupGoalie: !!p.isBackupGoalie,
+            isLinked: !!p.isLinked,
+            groupLabel: p.groupLabel ? String(p.groupLabel).slice(0, 30) : null
+          };
+        })
+      }));
+    }
+
+    function applySharedData(data) {
+      data = data || {};
+      state.players = (Array.isArray(data.players) ? data.players : []).map((p, idx) => sanitizePlayer(p, 'p_' + idx));
+      const ids = new Set(state.players.map(p => p.id));
+      state.presentIds = (Array.isArray(data.presentIds) ? data.presentIds : []).filter(id => ids.has(id));
+      state.groups = (Array.isArray(data.groups) ? data.groups : [])
+        .map(g => (Array.isArray(g) ? g : []).filter(id => ids.has(id)))
+        .filter(g => g.length >= 2);
+      state.pendingLinkIds = state.pendingLinkIds.filter(id => ids.has(id));
+      state.generatedTeams = sanitizeTeams(data.generatedTeams);
+      if ([2, 3, 4].includes(Number(data.numTeams))) {
+        document.getElementById('num-teams').value = String(data.numTeams);
+      }
+    }
+
+    // Récupère l'état partagé (sans les scores si pas de code valide)
+    async function pullState() {
+      try {
+        const res = await rpc('pb_get_state', { p_code: session.code || null });
+        applySharedData(res.data);
+        session.version = res.version;
+        session.canEdit = !!res.canEdit;
+        session.online = true;
+        return true;
+      } catch (e) {
+        session.online = false;
+        console.error('Lecture base partagée impossible', e);
+        return false;
+      } finally {
+        renderSyncStatus();
+      }
+    }
+
+    function scheduleSharedSave() {
+      if (!SHARED || !session.canEdit) return;
+      session.dirty = true;
+      renderSyncStatus();
+      clearTimeout(session.saveTimer);
+      session.saveTimer = setTimeout(pushState, 700);
+    }
+
+    async function pushState() {
+      if (session.saving) { session.saveTimer = setTimeout(pushState, 400); return; }
+      session.saving = true;
+      session.dirty = false;
+      renderSyncStatus();
+      try {
+        const res = await rpc('pb_save_state', { p_code: session.code, p_data: sharedSnapshot(), p_version: session.version });
+        session.online = true;
+        if (res.ok) {
+          session.version = res.version;
+        } else {
+          // Quelqu'un a enregistré entre-temps : on reprend sa version
+          await pullState();
+          refreshAfterRemote();
+          showToast('⚠️ Modifié en même temps par quelqu\'un d\'autre : données rechargées, refais ta dernière modif.');
+        }
+      } catch (e) {
+        session.online = false;
+        if (e.status === 403 || /code/i.test(e.message)) {
+          logoutClub(true);
+          showToast('🔒 Code du club refusé : modifications non enregistrées.');
+        } else {
+          session.dirty = true;
+          showToast('⚠️ Enregistrement impossible (connexion ?). Nouvel essai dans 10 s.');
+          clearTimeout(session.saveTimer);
+          session.saveTimer = setTimeout(pushState, 10000);
+        }
+      } finally {
+        session.saving = false;
+        renderSyncStatus();
+      }
+    }
+
+    // Vérifie régulièrement si quelqu'un d'autre a modifié
+    async function checkRemoteChanges() {
+      if (!SHARED || session.saving || session.dirty || document.hidden) return;
+      try {
+        const v = await rpc('pb_get_version');
+        session.online = true;
+        if (v !== session.version) {
+          await pullState();
+          refreshAfterRemote();
+        }
+      } catch (e) {
+        session.online = false;
+      }
+      renderSyncStatus();
+    }
+
+    function refreshAfterRemote() {
+      applyModeUI();
+      refreshAllUI();
+      if (!document.getElementById('view-teams').classList.contains('hidden')) renderTeamsView();
+    }
+
+    function renderSyncStatus() {
+      const el = document.getElementById('sync-status');
+      const btn = document.getElementById('btn-club-code');
+      if (!SHARED) {
+        el.textContent = '💾 Local (cet appareil)';
+        btn.classList.add('hidden');
+        return;
+      }
+      btn.classList.remove('hidden');
+      btn.textContent = session.canEdit ? '🔓 Éditeur' : '🔒 Code club';
+      if (!session.online) el.textContent = '⚠️ Hors ligne';
+      else if (session.saving || session.dirty) el.textContent = '⏳ Enregistrement…';
+      else el.textContent = '☁️ Partagé • à jour';
+    }
+
+    // Mode consultation (sans code) : seulement l'onglet Équipes, sans les scores
+    function applyModeUI() {
+      const readOnly = SHARED && !session.canEdit;
+      document.body.classList.toggle('read-only', readOnly);
+      document.body.classList.toggle('no-scores', !canSeeScores());
+      document.getElementById('readonly-banner').classList.toggle('hidden', !readOnly);
+      if (readOnly) switchTab('teams');
+    }
+
+    function openCodeModal() {
+      if (session.canEdit) {
+        askConfirm('Quitter le mode éditeur sur cet appareil ?').then(ok => ok && logoutClub());
+        return;
+      }
+      const modal = document.getElementById('code-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      document.getElementById('code-input').value = '';
+      document.getElementById('code-error').classList.add('hidden');
+      setTimeout(() => document.getElementById('code-input').focus(), 50);
+    }
+
+    function closeCodeModal() {
+      const modal = document.getElementById('code-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function submitClubCode(e) {
+      e.preventDefault();
+      const code = document.getElementById('code-input').value.trim();
+      if (!code) return;
+      try {
+        const ok = await rpc('pb_check_code', { p_code: code });
+        if (!ok) {
+          document.getElementById('code-error').classList.remove('hidden');
+          return;
+        }
+        session.code = code;
+        localSet(CODE_KEY, code);
+        closeCodeModal();
+        await pullState();
+        refreshAfterRemote();
+        showToast('🔓 Mode éditeur activé : vos modifications sont partagées.');
+      } catch (err) {
+        showToast('⚠️ Impossible de vérifier le code (connexion ?).');
+      }
+    }
+
+    async function logoutClub(silent = false) {
+      session.code = '';
+      session.canEdit = false;
+      localDel(CODE_KEY);
+      await pullState();
+      refreshAfterRemote();
+      if (!silent) showToast('🔒 Mode consultation.');
+    }
+
+    async function initShared() {
+      session.code = localGet(CODE_KEY) || '';
+      const ok = await pullState();
+      if (!ok) {
+        showToast('⚠️ Base partagée injoignable.');
+      } else if (session.canEdit && state.players.length === 0) {
+        // Base vide : l'effectif s'ajoute à la main ou via "Importer JSON" (pas de players.json en ligne)
+        showToast('Base vide : ajoute les joueurs ou utilise « Importer JSON ».');
+      }
+      applyModeUI();
+      refreshAllUI();
+      if (state.generatedTeams.length) renderTeamsView();
+      setInterval(checkRemoteChanges, POLL_MS);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) checkRemoteChanges(); });
+    }
+
+    // ==================== INITIALISATION ====================
+    async function init() {
+      renderSyncStatus();
+      if (SHARED) {
+        // En mode partagé, l'effectif vit dans Supabase : pas de players.json
+        document.getElementById('btn-reload-repo').classList.add('hidden');
+        document.getElementById('storage-hint').textContent = 'Partagée avec tout le club (enregistrement automatique).';
+        await initShared();
+        return;
+      }
+      let saved = null;
+      try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) { /* stockage indisponible */ }
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          state.players = (parsed.players || []).map((p, idx) => sanitizePlayer(p, 'p_' + idx));
+          const ids = new Set(state.players.map(p => p.id));
+          state.presentIds = (parsed.presentIds || []).filter(id => ids.has(id));
+          state.groups = (parsed.groups || [])
+            .map(g => g.filter(id => ids.has(id)))
+            .filter(g => g.length >= 2);
+        } catch (e) {
+          console.error('Erreur lecture sauvegarde', e);
+        }
+      }
+      if (state.players.length === 0) {
+        const fromRepo = await loadClubFromRepo();
+        if (!fromRepo) loadDemoRoster(false);
+      }
+      refreshAllUI();
+    }
+
+    // Normalise un joueur (import JSON, sauvegarde locale, players.json)
+    function sanitizePlayer(p, fallbackId) {
+      const positions = Array.isArray(p.positions)
+        ? Array.from(new Set(p.positions.map(x => String(x).toUpperCase()).filter(x => POS_META[x])))
+        : [];
+      const player = {
+        id: String(p.id || fallbackId).replace(/[^\w-]/g, '_'),
+        name: String(p.name || 'Joueur').slice(0, 60),
+        score: Math.max(1, Math.min(100, Number(p.score) || 50)),
+        positions: positions.length ? positions : ['A']
+      };
+      if (p.isGuest) player.isGuest = true;
+      return player;
+    }
+
+    // Charge players.json (placé à côté de index.html sur GitHub Pages / Vercel) si présent.
+    // Utilisé au premier lancement, ou via le bouton "Recharger l'effectif officiel".
+    async function loadClubFromRepo(notify = false) {
+      try {
+        const res = await fetch('./players.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.players;
+        if (!Array.isArray(list) || list.length === 0) throw new Error('vide');
+
+        state.players = list.map((p, idx) => sanitizePlayer(p, 'repo_' + idx));
+        state.presentIds = state.players.map(p => p.id);
+        state.groups = [];
+        state.pendingLinkIds = [];
+        saveState();
+        if (notify) {
+          refreshAllUI();
+          showToast(`✅ Effectif officiel chargé (${state.players.length} joueurs)`);
+        }
+        return true;
+      } catch (err) {
+        if (notify) showToast('❌ Aucun players.json trouvé sur le site.');
+        return false;
+      }
+    }
+
+    async function confirmReloadFromRepo() {
+      const msg = SHARED
+        ? "Remplacer l'effectif de TOUT LE CLUB par le fichier players.json ? (présents, liens et équipes sont remis à zéro)"
+        : "Remplacer l'effectif de cet appareil par l'effectif officiel (players.json) ?";
+      if (await askConfirm(msg)) {
+        loadClubFromRepo(true);
+      }
+    }
+
+    // Fenêtre de confirmation intégrée (confirm() natif est bloqué dans certains contextes)
+    function askConfirm(message) {
+      return new Promise(resolve => {
+        const modal = document.getElementById('confirm-modal');
+        document.getElementById('confirm-msg').textContent = message;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        const close = (val) => {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          resolve(val);
+        };
+        document.getElementById('confirm-yes').onclick = () => close(true);
+        document.getElementById('confirm-no').onclick = () => close(false);
+        modal.onclick = (e) => { if (e.target === modal) close(false); };
+        document.getElementById('confirm-yes').focus();
+      });
+    }
+
+    function saveState() {
+      if (SHARED) {
+        // Mode partagé : tout (invités et équipes compris) est envoyé à la base
+        scheduleSharedSave();
+        return;
+      }
+      localSet(STORAGE_KEY, JSON.stringify({
+        players: state.players.filter(p => !p.isGuest),
+        presentIds: state.presentIds,
+        groups: state.groups
+      }));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      setTimeout(() => el.classList.add('opacity-0'), 2600);
+    }
+
+    function loadDemoRoster(notify = true) {
+      state.players = [
+        { id: 'p1', name: 'Marc (Goal)', score: 72, positions: ['G'] },
+        { id: 'p2', name: 'Julien (Goal)', score: 68, positions: ['G', 'A'] },
+        { id: 'p3', name: 'Thomas B.', score: 82, positions: ['D', 'C'] },
+        { id: 'p4', name: 'Kevin R.', score: 64, positions: ['D'] },
+        { id: 'p5', name: 'Nicolas D.', score: 55, positions: ['D', 'A'] },
+        { id: 'p6', name: 'Sébastien M.', score: 45, positions: ['D'] },
+        { id: 'p7', name: 'Antoine V.', score: 88, positions: ['C', 'A'] },
+        { id: 'p8', name: 'Mathieu L.', score: 74, positions: ['C'] },
+        { id: 'p9', name: 'Romain G.', score: 61, positions: ['C', 'D'] },
+        { id: 'p10', name: 'Lucas P.', score: 79, positions: ['A'] },
+        { id: 'p11', name: 'Hugo T.', score: 66, positions: ['A', 'C'] },
+        { id: 'p12', name: 'Cédric F.', score: 52, positions: ['A'] },
+        { id: 'p13', name: 'Olivier K.', score: 40, positions: ['A', 'D'] },
+        { id: 'p14', name: 'Damien W.', score: 34, positions: ['A'] },
+        { id: 'p15', name: 'Maxime S.', score: 70, positions: ['A', 'D'] },
+        { id: 'p16', name: 'Benoît H.', score: 58, positions: ['A', 'C'] }
+      ];
+      state.presentIds = state.players.slice(0, 14).map(p => p.id);
+      state.groups = [['p7', 'p14']];
+      state.pendingLinkIds = [];
+      saveState();
+      refreshAllUI();
+      if (notify) showToast('Effectif exemple chargé (16 joueurs)');
+    }
+
+    // ==================== NAVIGATION ONGLETS ====================
+    function switchTab(tab) {
+      if (SHARED && !session.canEdit) tab = 'teams'; // mode consultation
+      ['club', 'session', 'teams'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tab) {
+          btn.classList.add('bg-sky-500', 'text-white', 'shadow');
+          btn.classList.remove('text-slate-300');
+        } else {
+          btn.classList.remove('bg-sky-500', 'text-white', 'shadow');
+          btn.classList.add('text-slate-300');
+        }
+      });
+      if (tab === 'session') renderSessionView();
+      if (tab === 'teams') renderTeamsView();
+    }
+
+    // ==================== ONGLET 1 : GESTION EFFECTIF ====================
+    function savePlayer(e) {
+      e.preventDefault();
+      const id = document.getElementById('edit-player-id').value;
+      const name = document.getElementById('player-name').value.trim();
+      const score = Math.max(1, Math.min(100, Number(document.getElementById('player-score').value) || 50));
+      const checkedPos = Array.from(document.querySelectorAll('input[name="pos"]:checked')).map(el => el.value);
+
+      if (!name) return;
+      if (checkedPos.length === 0) {
+        showToast('⚠️ Sélectionnez au moins un poste.');
+        return;
+      }
+
+      if (id) {
+        const idx = state.players.findIndex(p => p.id === id);
+        if (idx !== -1) {
+          state.players[idx] = { ...state.players[idx], name, score, positions: checkedPos };
+          showToast(`Joueur "${name}" mis à jour.`);
+        }
+      } else {
+        const newId = 'p_' + Date.now();
+        state.players.push({ id: newId, name, score, positions: checkedPos });
+        state.presentIds.push(newId);
+        showToast(`Joueur "${name}" ajouté au club.`);
+      }
+
+      resetPlayerForm();
+      saveState();
+      refreshAllUI();
+    }
+
+    function editPlayer(id) {
+      const p = state.players.find(item => item.id === id);
+      if (!p) return;
+      document.getElementById('edit-player-id').value = p.id;
+      document.getElementById('player-name').value = p.name;
+      document.getElementById('player-score').value = p.score;
+      document.getElementById('player-score-range').value = p.score;
+      document.getElementById('score-display').textContent = p.score;
+
+      document.querySelectorAll('input[name="pos"]').forEach(cb => {
+        cb.checked = p.positions.includes(cb.value);
+      });
+
+      document.getElementById('form-title').textContent = `Modifier : ${p.name}`;
+      document.getElementById('btn-submit-player').textContent = 'Enregistrer les modifications';
+      document.getElementById('btn-cancel-edit').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function resetPlayerForm() {
+      document.getElementById('edit-player-id').value = '';
+      document.getElementById('player-form').reset();
+      document.getElementById('player-score').value = 50;
+      document.getElementById('player-score-range').value = 50;
+      document.getElementById('score-display').textContent = '50';
+      document.getElementById('form-title').textContent = 'Ajouter un joueur au club';
+      document.getElementById('btn-submit-player').textContent = '+ Enregistrer le joueur';
+      document.getElementById('btn-cancel-edit').classList.add('hidden');
+    }
+
+    async function deletePlayer(id) {
+      const pl = state.players.find(p => p.id === id);
+      if (pl && !(await askConfirm(`Supprimer ${pl.name} du club ?`))) return;
+      state.players = state.players.filter(p => p.id !== id);
+      state.presentIds = state.presentIds.filter(pid => pid !== id);
+      state.pendingLinkIds = state.pendingLinkIds.filter(pid => pid !== id);
+      state.groups = state.groups.map(g => g.filter(pid => pid !== id)).filter(g => g.length >= 2);
+      saveState();
+      refreshAllUI();
+      showToast('Joueur supprimé.');
+    }
+
+    function renderClubList() {
+      const container = document.getElementById('club-list');
+      const query = document.getElementById('search-club').value.toLowerCase();
+      const filterPos = document.getElementById('filter-pos').value;
+
+      const filtered = state.players
+        .filter(p => !p.isGuest)
+        .filter(p => p.name.toLowerCase().includes(query))
+        .filter(p => filterPos === 'ALL' || p.positions.includes(filterPos))
+        .sort((a, b) => b.score - a.score);
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="py-10 text-center text-xs text-slate-400">Aucun joueur trouvé.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(p => `
+        <div class="py-3 flex items-center justify-between gap-3 hover:bg-slate-50/80 px-2 rounded-xl transition">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center justify-center shrink-0">
+              ${p.score}
+            </div>
+            <div class="truncate">
+              <div class="font-bold text-sm text-slate-900 truncate">${escapeHtml(p.name)}</div>
+              <div class="flex flex-wrap gap-1 mt-1">
+                ${p.positions.map(pos => `
+                  <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${POS_META[pos].badge}">
+                    ${POS_META[pos].label}
+                  </span>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="editPlayer('${p.id}')" class="p-2 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50 text-xs font-semibold" title="Modifier">
+              ✏️
+            </button>
+            <button onclick="deletePlayer('${p.id}')" class="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 text-xs font-semibold" title="Supprimer">
+              🗑️
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // ==================== EXPORT / IMPORT JSON ====================
+    function exportClubJSON() {
+      const dataStr = JSON.stringify(state.players.filter(p => !p.isGuest), null, 2);
+      const blob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      // Nommé players.json pour pouvoir le déposer tel quel sur GitHub (effectif officiel partagé)
+      a.download = 'players.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Fichier JSON exporté !');
+    }
+
+    async function importClubJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      if (SHARED && !(await askConfirm("Importer ce fichier remplace l'effectif de TOUT LE CLUB. Continuer ?"))) {
+        event.target.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (!Array.isArray(imported)) throw new Error('Format invalide');
+          state.players = imported.map((p, idx) => sanitizePlayer(p, 'imp_' + Date.now() + '_' + idx));
+          state.presentIds = state.players.map(p => p.id);
+          state.groups = [];
+          state.pendingLinkIds = [];
+          saveState();
+          refreshAllUI();
+          showToast(`${state.players.length} joueurs importés avec succès !`);
+        } catch (err) {
+          showToast('❌ Fichier JSON invalide.');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // ==================== ONGLET 2 : PRÉSENTS & LIGNES ====================
+    function togglePresent(id) {
+      if (state.presentIds.includes(id)) {
+        state.presentIds = state.presentIds.filter(pid => pid !== id);
+        state.pendingLinkIds = state.pendingLinkIds.filter(pid => pid !== id);
+      } else {
+        state.presentIds.push(id);
+      }
+      saveState();
+      renderSessionView();
+      updateBadges();
+    }
+
+    function selectAllPresent(selectAll) {
+      state.presentIds = selectAll ? state.players.map(p => p.id) : [];
+      if (!selectAll) state.pendingLinkIds = [];
+      saveState();
+      renderSessionView();
+      updateBadges();
+    }
+
+    function addGuestPlayer(e) {
+      e.preventDefault();
+      const nameInput = document.getElementById('guest-name');
+      const scoreInput = document.getElementById('guest-score');
+      const posInput = document.getElementById('guest-pos');
+
+      const name = nameInput.value.trim();
+      if (!name) return;
+
+      const guestId = 'guest_' + Date.now();
+      state.players.push({
+        id: guestId,
+        name: `${name} (Invité)`,
+        score: Number(scoreInput.value) || 50,
+        positions: [posInput.value],
+        isGuest: true
+      });
+      state.presentIds.push(guestId);
+      saveState();
+      nameInput.value = '';
+      renderSessionView();
+      updateBadges();
+      showToast(`Invité "${name}" ajouté à la séance.`);
+    }
+
+    function togglePendingLink(id) {
+      if (state.pendingLinkIds.includes(id)) {
+        state.pendingLinkIds = state.pendingLinkIds.filter(pid => pid !== id);
+      } else {
+        state.pendingLinkIds.push(id);
+      }
+      renderLinkPicker();
+    }
+
+    function clearLinkSelection() {
+      state.pendingLinkIds = [];
+      renderLinkPicker();
+    }
+
+    function addConstraintGroup() {
+      const selected = Array.from(new Set(state.pendingLinkIds)).filter(id => state.presentIds.includes(id));
+      if (selected.length < 2) {
+        showToast('⚠️ Cochez au moins 2 joueurs présents à lier.');
+        return;
+      }
+
+      // Fusionner avec tout groupe existant partageant au moins un joueur
+      const overlappingIndices = [];
+      state.groups.forEach((g, idx) => {
+        if (g.some(id => selected.includes(id))) {
+          overlappingIndices.push(idx);
+        }
+      });
+
+      let mergedGroup = [...selected];
+      overlappingIndices.forEach(idx => {
+        mergedGroup = Array.from(new Set([...mergedGroup, ...state.groups[idx]]));
+      });
+
+      // Supprimer les anciens groupes fusionnés en ordre inverse
+      for (let i = overlappingIndices.length - 1; i >= 0; i--) {
+        state.groups.splice(overlappingIndices[i], 1);
+      }
+
+      state.groups.push(mergedGroup);
+      state.pendingLinkIds = [];
+      saveState();
+      renderSessionView();
+      showToast(`🔗 Ligne de ${mergedGroup.length} joueurs liée !`);
+    }
+
+    function removeConstraintGroup(index) {
+      state.groups.splice(index, 1);
+      saveState();
+      renderSessionView();
+    }
+
+    // Recherche insensible à la casse et aux accents
+    function normalizeText(s) {
+      return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    }
+    function matchesSearch(player, inputId) {
+      const q = normalizeText(document.getElementById(inputId).value.trim());
+      return !q || normalizeText(player.name).includes(q);
+    }
+
+    function renderLinkPicker() {
+      // Les joueurs déjà dans un groupe lié n'apparaissent plus dans la sélection
+      const linkedIds = new Set(state.groups.flat());
+      state.pendingLinkIds = state.pendingLinkIds.filter(id => !linkedIds.has(id));
+
+      const presentPlayers = state.players
+        .filter(p => state.presentIds.includes(p.id) && !linkedIds.has(p.id))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      // Les joueurs déjà cochés restent visibles même s'ils ne correspondent pas à la recherche
+      const visible = presentPlayers.filter(p => state.pendingLinkIds.includes(p.id) || matchesSearch(p, 'search-link'));
+
+      const count = state.pendingLinkIds.length;
+      document.getElementById('link-selection-count').textContent = `${count} sélectionné${count > 1 ? 's' : ''}`;
+      document.getElementById('btn-link-count').textContent = count;
+
+      const pickerEl = document.getElementById('link-picker-list');
+      if (presentPlayers.length === 0) {
+        pickerEl.innerHTML = `<div class="col-span-2 text-center py-4 text-[11px] text-slate-400">Aucun joueur présent disponible (tous déjà liés ou absents).</div>`;
+        return;
+      }
+      if (visible.length === 0) {
+        pickerEl.innerHTML = `<div class="col-span-2 text-center py-4 text-[11px] text-slate-400">Aucun joueur ne correspond à la recherche.</div>`;
+        return;
+      }
+
+      pickerEl.innerHTML = visible.map(p => {
+        const isChecked = state.pendingLinkIds.includes(p.id);
+        return `
+          <div onclick="togglePendingLink('${p.id}')"
+            class="cursor-pointer px-2 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-1.5 select-none transition ${
+              isChecked
+                ? 'bg-amber-100 border-amber-400 text-amber-950 font-bold'
+                : 'bg-white border-slate-200 text-slate-700 hover:border-amber-300'
+            }">
+            <span class="truncate">${isChecked ? '☑️' : '⬜'} ${escapeHtml(p.name)}</span>
+            <span class="text-[10px] font-semibold text-slate-400 shrink-0">${p.positions.join('/')}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderSessionView() {
+      const presentPlayers = state.players.filter(p => state.presentIds.includes(p.id));
+
+      // Stats postes
+      document.getElementById('stat-total').textContent = presentPlayers.length;
+      document.getElementById('stat-g').textContent = presentPlayers.filter(p => p.positions.includes('G')).length;
+      document.getElementById('stat-d').textContent = presentPlayers.filter(p => p.positions.includes('D')).length;
+      document.getElementById('stat-c').textContent = presentPlayers.filter(p => p.positions.includes('C')).length;
+      document.getElementById('stat-a').textContent = presentPlayers.filter(p => p.positions.includes('A')).length;
+
+      renderAttendanceList();
+      renderLinkPicker();
+      renderGroupsList();
+    }
+
+    function renderAttendanceList() {
+      const listEl = document.getElementById('attendance-list');
+      const sortedPlayers = [...state.players]
+        .filter(p => matchesSearch(p, 'search-attendance'))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      if (sortedPlayers.length === 0) {
+        listEl.innerHTML = `<div class="sm:col-span-2 text-center py-6 text-xs text-slate-400">Aucun joueur ne correspond à la recherche.</div>`;
+        return;
+      }
+      listEl.innerHTML = sortedPlayers.map(p => {
+        const isPresent = state.presentIds.includes(p.id);
+        return `
+          <div onclick="togglePresent('${p.id}')"
+            class="cursor-pointer p-2.5 rounded-xl border transition flex items-center justify-between gap-2 select-none ${
+              isPresent ? 'border-sky-500 bg-sky-50/60 shadow-xs' : 'border-slate-200 bg-white opacity-60 hover:opacity-90'
+            }">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-5 h-5 rounded-md flex items-center justify-center text-xs font-bold ${
+                isPresent ? 'bg-sky-600 text-white' : 'border border-slate-300 bg-slate-50'
+              }">
+                ${isPresent ? '✓' : ''}
+              </div>
+              <div class="truncate">
+                <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(p.name)}</div>
+                <div class="flex gap-1 mt-0.5">
+                  ${p.positions.map(pos => `<span class="text-[10px] font-bold px-1.5 rounded ${POS_META[pos].badge}">${pos}</span>`).join('')}
+                </div>
+              </div>
+            </div>
+            <span class="text-xs font-extrabold text-slate-600 bg-white px-2 py-0.5 rounded-lg border border-slate-200">
+              ${p.score}
+            </span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderGroupsList() {
+      const groupsEl = document.getElementById('groups-list');
+      if (state.groups.length === 0) {
+        groupsEl.innerHTML = `<p class="text-[11px] text-slate-400 italic">Aucune ligne ou duo imposé pour l'instant.</p>`;
+      } else {
+        groupsEl.innerHTML = state.groups.map((g, idx) => {
+          const names = g.map(id => {
+            const pl = state.players.find(x => x.id === id);
+            if (!pl) return '?';
+            const absentTag = state.presentIds.includes(id) ? '' : ' (absent)';
+            return pl.name + absentTag;
+          }).join(' + ');
+          const labelType = g.length === 2 ? 'Duo' : g.length === 3 ? 'Trio' : `Ligne (${g.length})`;
+          return `
+            <div class="flex items-start justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs">
+              <div class="min-w-0">
+                <span class="inline-block text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.2 rounded bg-amber-200/80 text-amber-900 mr-1">
+                  🔗 ${labelType}
+                </span>
+                <span class="font-semibold text-amber-950 break-words">${escapeHtml(names)}</span>
+              </div>
+              <button onclick="removeConstraintGroup(${idx})" class="text-amber-700 hover:text-red-600 font-bold px-1 shrink-0">✕</button>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    // ==================== ONGLET 3 : ALGORITHME HOCKEY ÉQUILIBRÉ ====================
+    function generateBalancedTeams(randomize = false) {
+      const numTeams = parseInt(document.getElementById('num-teams').value, 10) || 2;
+      const presentPlayers = state.players.filter(p => state.presentIds.includes(p.id));
+
+      if (presentPlayers.length < numTeams) {
+        showToast(`⚠️ Il faut au moins ${numTeams} joueurs présents.`);
+        return;
+      }
+
+      // 1. Construire des "Unités" (soit un groupe lié présent de taille quelconque, soit un joueur seul)
+      const assignedInGroup = new Set();
+      const units = [];
+
+      state.groups.forEach((groupIds, gIdx) => {
+        const activeMembers = groupIds
+          .map(id => presentPlayers.find(p => p.id === id))
+          .filter(Boolean);
+        if (activeMembers.length >= 2) {
+          activeMembers.forEach(m => assignedInGroup.add(m.id));
+          units.push({
+            members: activeMembers,
+            groupLabel: activeMembers.length === 2 ? 'Duo' : activeMembers.length === 3 ? 'Trio' : `Ligne #${gIdx + 1}`,
+            totalScore: activeMembers.reduce((s, m) => s + m.score, 0),
+            hasGoalie: activeMembers.some(m => m.positions.includes('G')),
+            hasDef: activeMembers.some(m => m.positions.includes('D'))
+          });
+        }
+      });
+
+      presentPlayers.forEach(p => {
+        if (!assignedInGroup.has(p.id)) {
+          units.push({
+            members: [p],
+            groupLabel: null,
+            totalScore: p.score,
+            hasGoalie: p.positions.includes('G'),
+            hasDef: p.positions.includes('D')
+          });
+        }
+      });
+
+      // 2. Séparer les unités contenant un Gardien pour garantir 1 goal par équipe si possible
+      const goalieUnits = units.filter(u => u.hasGoalie);
+      const skaterUnits = units.filter(u => !u.hasGoalie);
+
+      const jitter = () => (randomize ? (Math.random() - 0.5) * 8 : 0);
+      // Trier les gros blocs (lignes complètes) en premier pour bien équilibrer les effectifs
+      goalieUnits.sort((a, b) => (b.members.length - a.members.length) || ((b.totalScore + jitter()) - (a.totalScore + jitter())));
+      skaterUnits.sort((a, b) => (b.members.length - a.members.length) || ((b.totalScore + jitter()) - (a.totalScore + jitter())));
+
+      const teamBuckets = Array.from({ length: numTeams }, () => []);
+
+      // Effectif "de champ" : les gardiens purs ne comptent pas (ils ne patinent jamais)
+      const getTeamCount = (tIdx) => teamBuckets[tIdx].reduce((acc, u) => acc + u.members.filter(m => !isPureGoalie(m)).length, 0);
+      const getTeamScore = (tIdx) => teamStrength(teamBuckets[tIdx].flatMap(u => u.members));
+
+      // Affecter les gardiens en priorité
+      goalieUnits.forEach(unit => {
+        let bestTeam = 0;
+        let bestKey = Infinity;
+        for (let t = 0; t < numTeams; t++) {
+          const goaliesInTeam = teamBuckets[t].filter(u => u.hasGoalie).length;
+          const key = goaliesInTeam * 100000 + getTeamCount(t) * 1000 + getTeamScore(t);
+          if (key < bestKey) {
+            bestKey = key;
+            bestTeam = t;
+          }
+        }
+        teamBuckets[bestTeam].push(unit);
+      });
+
+      // Affecter les joueurs de champ / lignes
+      skaterUnits.forEach(unit => {
+        let bestTeam = 0;
+        let bestKey = Infinity;
+        for (let t = 0; t < numTeams; t++) {
+          const count = getTeamCount(t);
+          const score = getTeamScore(t);
+          const defCount = teamBuckets[t].reduce((acc, u) => acc + u.members.filter(m => m.positions.includes('D')).length, 0);
+          const defBonus = unit.hasDef ? defCount * 15 : 0;
+          const key = count * 10000 + score + defBonus;
+          if (key < bestKey) {
+            bestKey = key;
+            bestTeam = t;
+          }
+        }
+        teamBuckets[bestTeam].push(unit);
+      });
+
+      // 3. Passe d'optimisation par échanges d'unités de même taille
+      let improved = true;
+      let safety = 0;
+      while (improved && safety < 50) {
+        improved = false;
+        safety++;
+        let scores = teamBuckets.map((_, i) => getTeamScore(i));
+        let currentSpread = Math.max(...scores) - Math.min(...scores);
+
+        for (let a = 0; a < numTeams; a++) {
+          for (let b = a + 1; b < numTeams; b++) {
+            for (let i = 0; i < teamBuckets[a].length; i++) {
+              for (let j = 0; j < teamBuckets[b].length; j++) {
+                const uA = teamBuckets[a][i];
+                const uB = teamBuckets[b][j];
+                if (uA.members.length !== uB.members.length) continue;
+                if (uA.hasGoalie !== uB.hasGoalie) continue;
+
+                // Échange à l'essai, annulé s'il n'améliore pas l'écart
+                teamBuckets[a][i] = uB;
+                teamBuckets[b][j] = uA;
+                const newScores = [...scores];
+                newScores[a] = getTeamScore(a);
+                newScores[b] = getTeamScore(b);
+                const newSpread = Math.max(...newScores) - Math.min(...newScores);
+
+                if (newSpread < currentSpread - 0.5) {
+                  scores = newScores;
+                  currentSpread = newSpread;
+                  improved = true;
+                } else {
+                  teamBuckets[a][i] = uA;
+                  teamBuckets[b][j] = uB;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 4. Attribution des postes sur la glace pour chaque équipe (1 G, 2 D, 1 C, 2 A par bloc)
+      const previousTeams = state.generatedTeams || [];
+      state.generatedTeams = teamBuckets.map((bucket, idx) => {
+        const flatPlayers = bucket.flatMap(u => u.members.map(m => ({
+          ...m,
+          isLinked: u.members.length > 1,
+          groupLabel: u.groupLabel
+        })));
+        return {
+          index: idx,
+          // On garde les couleurs choisies au tirage précédent (variantes, re-génération)
+          color: teamColorIdx(previousTeams[idx], idx),
+          roster: assignIcePositions(flatPlayers)
+        };
+      });
+
+      // Pas deux équipes de la même couleur (ex. passage de 2 à 3 équipes)
+      const used = new Set();
+      state.generatedTeams.forEach(t => {
+        if (used.has(t.color)) t.color = TEAM_STYLES.findIndex((_, ci) => !used.has(ci));
+        used.add(t.color);
+      });
+
+      saveState();
+      switchTab('teams');
+      renderTeamsView();
+    }
+
+    // Un gardien "pur" n'a que le poste G : il ne joue jamais sur le champ
+    function isPureGoalie(p) {
+      return p.positions.length === 1 && p.positions[0] === 'G';
+    }
+
+    // Force d'une équipe : joueurs de champ + le meilleur gardien pur seulement
+    // (les gardiens remplaçants ne sont pas sur la glace en même temps)
+    function teamStrength(members) {
+      const goalieScores = members.filter(isPureGoalie).map(m => m.score);
+      const skaterSum = members.filter(m => !isPureGoalie(m)).reduce((s, m) => s + m.score, 0);
+      return skaterSum + (goalieScores.length ? Math.max(...goalieScores) : 0);
+    }
+
+    function assignIcePositions(players) {
+      const pool = players.map(p => ({ ...p, assignedPos: null, isFallback: false, isBackupGoalie: false }));
+
+      // 1. Gardien titulaire : priorité aux gardiens purs, puis au meilleur score
+      const goalie = pool
+        .filter(p => p.positions.includes('G'))
+        .sort((a, b) => (a.positions.length - b.positions.length) || (b.score - a.score))[0];
+      if (goalie) goalie.assignedPos = 'G';
+
+      // Les autres gardiens purs restent gardiens (remplaçants), jamais joueurs de champ
+      pool.filter(p => !p.assignedPos && isPureGoalie(p)).forEach(p => {
+        p.assignedPos = 'G';
+        p.isBackupGoalie = true;
+      });
+
+      const skaters = pool.filter(p => p.assignedPos !== 'G');
+      const targetD = Math.max(1, Math.round(skaters.length * 0.4));
+      const targetC = Math.max(1, Math.round(skaters.length * 0.2));
+
+      const pickForRole = (role, quota) => {
+        let count = 0;
+        skaters
+          .filter(p => !p.assignedPos && p.positions.includes(role))
+          .sort((a, b) => a.positions.length - b.positions.length)
+          .forEach(p => {
+            if (count < quota) {
+              p.assignedPos = role;
+              count++;
+            }
+          });
+        return count;
+      };
+
+      // Pourvoir d'abord le poste le plus "rare" (le moins de candidats par rapport au besoin),
+      // pour ne pas gaspiller un polyvalent D/C en défense quand il est le seul centre possible.
+      const slack = (role, quota) => skaters.filter(p => p.positions.includes(role)).length - quota;
+      let countD = 0, countC = 0;
+      if (slack('C', targetC) <= slack('D', targetD)) {
+        countC = pickForRole('C', targetC);
+        countD = pickForRole('D', targetD);
+      } else {
+        countD = pickForRole('D', targetD);
+        countC = pickForRole('C', targetC);
+      }
+
+      skaters.filter(p => !p.assignedPos && p.positions.includes('A')).forEach(p => {
+        p.assignedPos = 'A';
+      });
+
+      skaters.filter(p => !p.assignedPos).forEach(p => {
+        if (countD < targetD) {
+          p.assignedPos = 'D';
+          p.isFallback = !p.positions.includes('D');
+          countD++;
+        } else if (countC < targetC) {
+          p.assignedPos = 'C';
+          p.isFallback = !p.positions.includes('C');
+          countC++;
+        } else {
+          p.assignedPos = 'A';
+          p.isFallback = !p.positions.includes('A');
+        }
+      });
+
+      return pool.sort((a, b) => {
+        const orderDiff = POS_META[a.assignedPos].order - POS_META[b.assignedPos].order;
+        if (orderDiff !== 0) return orderDiff;
+        if (a.isBackupGoalie !== b.isBackupGoalie) return a.isBackupGoalie ? 1 : -1; // titulaire en premier
+        return b.score - a.score;
+      });
+    }
+
+    function movePlayerToTeam(playerId, fromTeamIdx, toTeamIdx) {
+      const fromRoster = state.generatedTeams[fromTeamIdx].roster;
+      const pIdx = fromRoster.findIndex(p => p.id === playerId);
+      if (pIdx === -1) return;
+
+      const [player] = fromRoster.splice(pIdx, 1);
+      state.generatedTeams[fromTeamIdx].roster = assignIcePositions(fromRoster);
+      state.generatedTeams[toTeamIdx].roster = assignIcePositions([...state.generatedTeams[toTeamIdx].roster, player]);
+      saveState();
+      renderTeamsView();
+    }
+
+    function renderTeamsView() {
+      const container = document.getElementById('teams-container');
+      const numTeams = state.generatedTeams.length;
+
+      if (numTeams === 0) {
+        document.getElementById('balance-summary').innerHTML = '';
+        container.innerHTML = `
+          <div class="md:col-span-2 bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+            <p class="text-sm font-semibold text-slate-700">Aucune équipe générée pour l'instant.</p>
+            <button onclick="switchTab('session')" class="edit-only mt-3 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">
+              Aller aux présents et générer →
+            </button>
+          </div>`;
+        return;
+      }
+
+      const totals = state.generatedTeams.map(t => teamStrength(t.roster));
+      const spread = totals.length ? Math.max(...totals) - Math.min(...totals) : 0;
+      const showScores = canSeeScores();
+      document.getElementById('balance-summary').innerHTML = !showScores ? '' :
+        `Écart total : <span class="px-2 py-0.5 rounded-md ${spread <= 15 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'} font-extrabold">${spread} pts</span>`;
+
+      container.innerHTML = state.generatedTeams.map((team, tIdx) => {
+        const style = teamStyle(team, tIdx);
+        const colorIdx = teamColorIdx(team, tIdx);
+        const totalScore = teamStrength(team.roster);
+        const fieldPlayers = team.roster.filter(p => p.assignedPos !== 'G');
+        const avgScore = fieldPlayers.length
+          ? (fieldPlayers.reduce((s, p) => s + p.score, 0) / fieldPlayers.length).toFixed(1) : 0;
+
+        const counts = { G: 0, D: 0, C: 0, A: 0 };
+        team.roster.forEach(p => counts[p.assignedPos]++);
+        const backups = team.roster.filter(p => p.isBackupGoalie).length;
+
+        return `
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+            <div class="${style.header} px-5 py-4 flex items-center justify-between">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-base font-extrabold">Équipe ${style.name}</h3>
+                  ${session.canEdit ? `
+                    <select onchange="setTeamColor(${tIdx}, Number(this.value))" title="Couleur du maillot"
+                      class="no-print text-[11px] font-semibold bg-white text-slate-700 border border-slate-300 rounded-lg px-1.5 py-1 cursor-pointer">
+                      ${TEAM_STYLES.map((s, ci) => `<option value="${ci}" ${ci === colorIdx ? 'selected' : ''}>${s.emoji} ${s.name}</option>`).join('')}
+                    </select>` : ''}
+                </div>
+                <p class="text-xs opacity-80 mt-0.5">
+                  ${fieldPlayers.length} joueurs de champ${showScores ? ` • Moyenne : <strong>${avgScore}</strong>` : ''}
+                </p>
+              </div>
+              <div class="text-right">
+                ${showScores ? `<div class="text-xl font-black">${totalScore} <span class="text-xs font-normal opacity-75">pts</span></div>` : ''}
+                <div class="text-[11px] font-semibold opacity-85">
+                  ${counts.G}G${backups ? ` (dont ${backups} rempl.)` : ''} • ${counts.D}D • ${counts.C}C • ${counts.A}A
+                </div>
+                ${counts.G === 0 ? '<div class="mt-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700">⚠️ Sans gardien</div>' : ''}
+              </div>
+            </div>
+
+            <div class="divide-y divide-slate-100 p-3 flex-1">
+              ${team.roster.map(p => `
+                <div class="py-2.5 px-2 flex items-center justify-between gap-2 hover:bg-slate-50 rounded-xl">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-7 h-7 rounded-lg text-xs font-extrabold flex items-center justify-center border shrink-0 ${POS_META[p.assignedPos].badge}">
+                      ${p.assignedPos}
+                    </span>
+                    <div class="truncate">
+                      <div class="text-sm font-bold text-slate-900 flex items-center gap-1.5 truncate">
+                        <span>${escapeHtml(p.name)}</span>
+                        ${p.isLinked ? `<span class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-900">🔗 ${escapeHtml(p.groupLabel || 'Lié')}</span>` : ''}
+                      </div>
+                      <div class="text-[11px] text-slate-500">
+                        ${POS_META[p.assignedPos].label}${p.assignedPos === 'G' ? (p.isBackupGoalie ? ' remplaçant' : ' titulaire') : ''}
+                        ${p.isFallback ? '<span class="text-amber-600 font-semibold">(dépannage)</span>' : ''}
+                        <span class="text-slate-400">• Dispo: ${p.positions.join('/')}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-2 shrink-0">
+                    ${showScores ? `<span class="text-xs font-bold text-slate-700 bg-slate-100 px-2 py-1 rounded-lg">${p.score}</span>` : ''}
+                    ${numTeams > 1 && session.canEdit ? `
+                      <select onchange="movePlayerToTeam('${p.id}', ${tIdx}, Number(this.value))"
+                        title="Déplacer vers une autre équipe"
+                        class="no-print text-[11px] bg-white border border-slate-200 rounded-lg px-1.5 py-1 text-slate-600 cursor-pointer hover:border-sky-400">
+                        ${state.generatedTeams.map((_, targetIdx) => `
+                          <option value="${targetIdx}" ${targetIdx === tIdx ? 'selected' : ''}>→ ${teamStyle(state.generatedTeams[targetIdx], targetIdx).name}</option>
+                        `).join('')}
+                      </select>
+                    ` : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function copyTeamsToClipboard() {
+      if (!state.generatedTeams.length) return;
+      const lines = ['🏒 *ALIGNEMENTS DU SOIR* 🏒\n'];
+
+      state.generatedTeams.forEach((team, idx) => {
+        const style = teamStyle(team, idx);
+        const total = teamStrength(team.roster);
+        lines.push(`${style.emoji} *Équipe ${style.name}* (${team.roster.length} joueurs${canSeeScores() ? ` - ${total} pts` : ''})`);
+        team.roster.forEach(p => {
+          const link = p.isLinked ? ` 🔗(${p.groupLabel})` : '';
+          const dep = p.isFallback ? ' [dépannage]' : '';
+          const rempl = p.isBackupGoalie ? ' (remplaçant)' : '';
+          lines.push(`• [${p.assignedPos}] ${p.name}${rempl}${link}${dep}`);
+        });
+        lines.push('');
+      });
+
+      const text = lines.join('\n');
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast('📋 Feuille de match copiée dans le presse-papiers !'))
+          .catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('📋 Feuille de match copiée dans le presse-papiers !');
+      } catch (e) {
+        showToast('❌ Copie impossible sur ce navigateur.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    // ==================== UTILITAIRES ====================
+    function updateBadges() {
+      document.getElementById('badge-club').textContent = state.players.filter(p => !p.isGuest).length;
+      document.getElementById('badge-present').textContent = state.presentIds.length;
+    }
+
+    function refreshAllUI() {
+      updateBadges();
+      renderClubList();
+      renderSessionView();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    init();
+  </script>
+</body>
+</html>
