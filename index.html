@@ -480,6 +480,30 @@
         <div id="tier-list" class="space-y-2 mt-1"></div>
       </div>
 
+      <!-- Gestion de l'historique des séances -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+        <h2 class="text-base font-bold text-slate-900">📅 Historique des séances</h2>
+        <p class="text-xs text-slate-500 mt-0.5 mb-3">Corriger une séance (date, joueurs, équipes, ressenti), en ajouter une oubliée ou en supprimer.</p>
+        <div class="grid grid-cols-[1fr_1fr] sm:grid-cols-[auto_1fr_auto] gap-2 mb-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <input type="date" id="hnew-date" class="min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white" />
+          <select id="hnew-src" class="min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white">
+            <option value="current">Avec les équipes actuelles</option>
+            <option value="empty">Vide (2 équipes à remplir)</option>
+          </select>
+          <button onclick="histCreate()" class="col-span-2 sm:col-span-1 min-h-[44px] px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-bold">➕ Ajouter une séance</button>
+        </div>
+        <div id="history-admin" class="space-y-2"></div>
+      </div>
+
+      <!-- Statistiques par joueur -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+        <h2 class="text-base font-bold text-slate-900">📊 Stats par joueur</h2>
+        <p class="text-xs text-slate-500 mt-0.5 mb-3">Sur toutes les séances enregistrées. 💪 = dans l'équipe trop forte, 😓 = dans l'équipe trop faible (matchs à 2 équipes).</p>
+        <input type="text" id="stats-search" oninput="renderPlayerStats()" placeholder="🔍 Rechercher un joueur..."
+          class="w-full min-h-[44px] px-3 mb-2 rounded-xl border border-slate-300 text-sm" />
+        <div id="player-stats" class="divide-y divide-slate-100"></div>
+      </div>
+
       <div class="bg-slate-900 text-white rounded-2xl p-4 sm:p-5">
         <h2 class="text-base font-bold">🛡️ Règles cachées</h2>
         <p class="text-xs text-slate-300 mt-1 leading-relaxed">
@@ -637,6 +661,8 @@
       teamsLocked: false, // Liste validée : plus de régénération ni de déplacement
       rules: [],          // Règles cachées (super admin) : séparés, ensemble, bonus/malus
       history: [],        // Séances passées (équipes + ressenti après match)
+      teamsDate: null,    // Jour où la liste actuelle a été générée (AAAA-MM-JJ)
+      teamsUntracked: false, // Séance de la liste actuelle supprimée par le super admin
       variant: null       // Variante proposée, pas encore retenue (propre à cet appareil)
     };
 
@@ -700,7 +726,9 @@
         generatedTeams: state.generatedTeams,
         teamsLocked: state.teamsLocked && state.generatedTeams.length > 0,
         numTeams: Number(document.getElementById('num-teams').value) || 2,
-        history: state.history
+        history: state.history,
+        teamsDate: state.teamsDate || null,
+        teamsUntracked: !!state.teamsUntracked
       };
     }
 
@@ -735,6 +763,8 @@
       state.generatedTeams = sanitizeTeams(data.generatedTeams);
       state.teamsLocked = !!data.teamsLocked && state.generatedTeams.length > 0;
       state.history = sanitizeHistory(data.history);
+      state.teamsDate = /^\d{4}-\d{2}-\d{2}$/.test(String(data.teamsDate)) ? String(data.teamsDate) : null;
+      state.teamsUntracked = !!data.teamsUntracked;
       if ([2, 3, 4].includes(Number(data.numTeams))) {
         document.getElementById('num-teams').value = String(data.numTeams);
       }
@@ -948,6 +978,8 @@
           state.generatedTeams = sanitizeTeams(parsed.generatedTeams);
           state.teamsLocked = !!parsed.teamsLocked && state.generatedTeams.length > 0;
           state.history = sanitizeHistory(parsed.history);
+          state.teamsDate = /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.teamsDate)) ? String(parsed.teamsDate) : null;
+          state.teamsUntracked = !!parsed.teamsUntracked;
         } catch (e) {
           console.error('Erreur lecture sauvegarde', e);
         }
@@ -1049,7 +1081,9 @@
         groups: state.groups,
         generatedTeams: state.generatedTeams,
         teamsLocked: state.teamsLocked,
-        history: state.history
+        history: state.history,
+        teamsDate: state.teamsDate || null,
+        teamsUntracked: !!state.teamsUntracked
       }));
     }
 
@@ -1590,6 +1624,8 @@
       }
       const teams = candidates[chosen];
       state.generatedTeams = teams;
+      state.teamsDate = todayISO();
+      state.teamsUntracked = false;
       state.variant = null;
       saveState();
       switchTab('teams');
@@ -1902,6 +1938,8 @@
     function renderRulesView() {
       if (!isSuper()) return;
       renderTierList();
+      renderHistoryAdmin();
+      renderPlayerStats();
       renderRuleForm();
       const clubPlayers = state.players.filter(p => !p.isGuest).sort((x, y) => x.name.localeCompare(y.name));
       const options = '<option value="">— Choisir —</option>' +
@@ -2000,7 +2038,8 @@
       if (!state.variant) return;
       state.generatedTeams = state.variant;
       state.variant = null;
-      if (state.teamsLocked) upsertHistory();
+      // Liste validée : c'est une correction de la même séance ; sinon c'est une nouvelle liste
+      if (state.teamsLocked) upsertHistory(); else { state.teamsDate = todayISO(); state.teamsUntracked = false; }
       saveState();
       renderTeamsView();
       showToast(state.teamsLocked ? '✅ Variante validée : elle remplace la liste.' : '✅ Variante retenue.');
@@ -2052,10 +2091,17 @@
         .slice(0, MAX_HISTORY);
     }
 
-    // Enregistre (ou met à jour) la séance du jour avec les équipes actuelles
+    // Date de la séance de la liste actuelle (jour où elle a été générée)
+    function teamsDate() {
+      return state.teamsDate || todayISO();
+    }
+
+    // Enregistre (ou met à jour) la séance de la liste actuelle
     function upsertHistory() {
       if (!state.generatedTeams.length) return;
-      const date = todayISO();
+      if (!state.teamsDate) state.teamsDate = todayISO();
+      state.teamsUntracked = false;
+      const date = state.teamsDate;
       const teams = state.generatedTeams.map((t, i) => ({ c: teamColorIdx(t, i), ids: t.roster.map(p => p.id) }));
       const entry = state.history.find(e => e.date === date);
       if (entry) {
@@ -2068,8 +2114,9 @@
       state.history = state.history.sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_HISTORY);
     }
 
-    function todayEntry() {
-      return state.history.find(e => e.date === todayISO()) || null;
+    // Séance correspondant à la liste actuelle
+    function currentEntry() {
+      return state.history.find(e => e.date === teamsDate()) || null;
     }
 
     function setFeedback(entryId, value) {
@@ -2083,11 +2130,196 @@
     }
 
     async function deleteHistoryEntry(entryId) {
-      if (!(await askConfirm('Supprimer cette séance de l\'historique ?'))) return;
+      if (!isSuper()) return; // suppression réservée au super admin
+      const entry = state.history.find(e => e.id === entryId);
+      if (!entry || !(await askConfirm(`Supprimer la séance du ${formatDate(entry.date)} ?`))) return;
       state.history = state.history.filter(e => e.id !== entryId);
+      // Séance de la liste actuelle : on ne la recrée pas automatiquement
+      // (elle reviendra si quelqu'un re-valide la liste ou en génère une nouvelle)
+      if (entry.date === teamsDate()) state.teamsUntracked = true;
+      historyChanged();
+    }
+
+    // Après une modification de l'historique : sauvegarde + rafraîchissement de tout ce qui en dépend
+    function historyChanged() {
+      state.history = state.history.sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_HISTORY);
       saveState();
-      renderTeamsView();
       refreshAllUI();
+      renderTeamsView();
+      renderRulesView();
+    }
+
+    // ==================== GESTION DE L'HISTORIQUE (SUPER ADMIN) ====================
+    const histUI = { open: new Set() };
+
+    function histOpen(id, open) {
+      if (open) histUI.open.add(id); else histUI.open.delete(id);
+    }
+
+    function histCreate() {
+      if (!isSuper()) return;
+      const date = document.getElementById('hnew-date').value;
+      const src = document.getElementById('hnew-src').value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('⚠️ Choisis une date.'); return; }
+      if (state.history.some(e => e.date === date)) { showToast('Il y a déjà une séance ce jour-là : modifie-la plutôt.'); return; }
+      let teams;
+      if (src === 'current' && state.generatedTeams.length) {
+        teams = state.generatedTeams.map((t, i) => ({ c: teamColorIdx(t, i), ids: t.roster.map(p => p.id) }));
+      } else {
+        teams = [{ c: DEFAULT_TEAM_COLORS[0], ids: [] }, { c: DEFAULT_TEAM_COLORS[1], ids: [] }];
+      }
+      const id = date + '_' + Math.random().toString(36).slice(2, 6);
+      state.history.push({ id, date, teams, fb: null });
+      histUI.open.add(id);
+      historyChanged();
+      showToast(`📅 Séance du ${formatDate(date)} ajoutée.`);
+    }
+
+    function histSetDate(id, date) {
+      const entry = state.history.find(e => e.id === id);
+      if (!entry || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date === entry.date) return;
+      if (state.history.some(e => e.id !== id && e.date === date)) {
+        showToast('Il y a déjà une séance ce jour-là.');
+        renderRulesView();
+        return;
+      }
+      // La liste actuelle suit sa séance
+      if (state.teamsDate === entry.date) state.teamsDate = date;
+      entry.date = date;
+      historyChanged();
+    }
+
+    function histMove(id, playerId, fromIdx) {
+      const entry = state.history.find(e => e.id === id);
+      if (!entry) return;
+      const to = (fromIdx + 1) % entry.teams.length;
+      entry.teams[fromIdx].ids = entry.teams[fromIdx].ids.filter(x => x !== playerId);
+      entry.teams[to].ids.push(playerId);
+      historyChanged();
+    }
+
+    function histRemove(id, playerId) {
+      const entry = state.history.find(e => e.id === id);
+      if (!entry) return;
+      entry.teams.forEach(t => { t.ids = t.ids.filter(x => x !== playerId); });
+      historyChanged();
+    }
+
+    function histAdd(id) {
+      const entry = state.history.find(e => e.id === id);
+      const pid = document.getElementById('hadd-p-' + id).value;
+      const tIdx = Number(document.getElementById('hadd-t-' + id).value) || 0;
+      if (!entry || !pid || !entry.teams[tIdx]) return;
+      entry.teams[tIdx].ids.push(pid);
+      historyChanged();
+    }
+
+    function renderHistoryAdmin() {
+      const el = document.getElementById('history-admin');
+      if (!el || !isSuper()) return;
+      const dateInput = document.getElementById('hnew-date');
+      if (!dateInput.value) dateInput.value = todayISO();
+      if (!state.history.length) {
+        el.innerHTML = '<p class="text-sm text-slate-400 italic">Aucune séance enregistrée.</p>';
+        return;
+      }
+      const clubPlayers = state.players.filter(p => !p.isGuest).sort((a, b) => a.name.localeCompare(b.name));
+      el.innerHTML = state.history.map(e => {
+        const inSession = new Set(e.teams.flatMap(t => t.ids));
+        const count = inSession.size;
+        return `
+          <details ${histUI.open.has(e.id) ? 'open' : ''} ontoggle="histOpen('${e.id}', this.open)" class="rounded-xl border border-slate-200 overflow-hidden">
+            <summary class="cursor-pointer select-none px-3 py-2.5 bg-slate-50 flex flex-wrap items-center gap-2">
+              <span class="text-sm font-bold text-slate-900 capitalize">${formatDate(e.date)}</span>
+              ${feedbackBadge(e)}
+              <span class="text-[11px] text-slate-500">${count} joueurs</span>
+            </summary>
+            <div class="p-3 space-y-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="text-xs font-semibold text-slate-600">Date</label>
+                <input type="date" value="${e.date}" onchange="histSetDate('${e.id}', this.value)"
+                  class="min-h-[40px] px-2 rounded-lg border border-slate-300 text-sm" />
+                <button onclick="deleteHistoryEntry('${e.id}')" class="ml-auto min-h-[40px] px-3 rounded-lg text-xs font-bold text-red-600 border border-red-200 hover:bg-red-50">🗑️ Supprimer</button>
+              </div>
+              <div class="flex flex-wrap gap-1.5">${feedbackButtons(e, true)}</div>
+              ${e.teams.map((t, ti) => `
+                <div>
+                  <p class="text-xs font-bold text-slate-700 mb-1">${TEAM_STYLES[t.c].emoji} ${TEAM_STYLES[t.c].name} (${t.ids.length})</p>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${t.ids.length === 0 ? '<span class="text-[11px] text-slate-400 italic">Aucun joueur</span>' : ''}
+                    ${t.ids.map(pid => `
+                      <span class="inline-flex items-center rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 overflow-hidden">
+                        <span class="pl-2 pr-1 py-1.5">${escapeHtml(playerName(pid))}</span>
+                        <button onclick="histMove('${e.id}', '${pid}', ${ti})" title="Changer d'équipe"
+                          class="w-8 h-8 flex items-center justify-center text-slate-500 hover:bg-sky-50 border-l border-slate-200">⇄</button>
+                        <button onclick="histRemove('${e.id}', '${pid}')" title="Retirer de la séance"
+                          class="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 border-l border-slate-200">✕</button>
+                      </span>`).join('')}
+                  </div>
+                </div>`).join('')}
+              <div class="grid grid-cols-[1fr_auto_auto] gap-1.5">
+                <select id="hadd-p-${e.id}" class="min-h-[40px] px-2 rounded-lg border border-slate-300 text-sm bg-white">
+                  <option value="">— Ajouter un joueur —</option>
+                  ${clubPlayers.filter(p => !inSession.has(p.id)).map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
+                </select>
+                <select id="hadd-t-${e.id}" class="min-h-[40px] px-2 rounded-lg border border-slate-300 text-sm bg-white">
+                  ${e.teams.map((t, ti) => `<option value="${ti}">${TEAM_STYLES[t.c].emoji}</option>`).join('')}
+                </select>
+                <button onclick="histAdd('${e.id}')" class="min-h-[40px] px-3 rounded-lg bg-slate-900 text-white text-xs font-bold">Ajouter</button>
+              </div>
+            </div>
+          </details>`;
+      }).join('');
+    }
+
+    // ==================== STATS PAR JOUEUR (SUPER ADMIN) ====================
+    function playerStats() {
+      const stats = {};
+      state.history.forEach(e => {
+        e.teams.forEach(t => {
+          t.ids.forEach(id => {
+            const s = stats[id] = stats[id] || { n: 0, even: 0, strong: 0, weak: 0, mates: {} };
+            s.n++;
+            if (e.fb === 'even') s.even++;
+            else if (e.fb !== null && t.c === e.fb) s.strong++;
+            else if (e.fb !== null && e.teams.length === 2) s.weak++;
+            t.ids.forEach(o => { if (o !== id) s.mates[o] = (s.mates[o] || 0) + 1; });
+          });
+        });
+      });
+      return stats;
+    }
+
+    function renderPlayerStats() {
+      const el = document.getElementById('player-stats');
+      if (!el || !isSuper()) return;
+      const stats = playerStats();
+      const q = normalizeText(document.getElementById('stats-search').value || '');
+      const rows = state.players
+        .filter(p => !p.isGuest && stats[p.id])
+        .filter(p => !q || normalizeText(p.name).includes(q))
+        .sort((a, b) => (stats[b.id].n - stats[a.id].n) || a.name.localeCompare(b.name));
+      if (!rows.length) {
+        el.innerHTML = `<p class="text-sm text-slate-400 italic py-2">${state.history.length ? 'Aucun joueur trouvé.' : 'Pas encore de séance enregistrée.'}</p>`;
+        return;
+      }
+      el.innerHTML = rows.map(p => {
+        const s = stats[p.id];
+        const top = Object.entries(s.mates).sort((a, b) => b[1] - a[1])[0];
+        return `
+          <div class="py-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.name)} <span class="text-xs font-semibold text-slate-400">${p.score}</span></span>
+              <span class="text-xs font-bold text-slate-600 shrink-0">${s.n} séance${s.n > 1 ? 's' : ''}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5 mt-1 text-[11px] font-semibold">
+              <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">✅ ${s.even} serré${s.even > 1 ? 's' : ''}</span>
+              <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">💪 ${s.strong}</span>
+              <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">😓 ${s.weak}</span>
+              ${top ? `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">souvent avec ${escapeHtml(playerName(top[0]))} (${top[1]})</span>` : ''}
+            </div>
+          </div>`;
+      }).join('');
     }
 
     function formatDate(iso) {
@@ -2139,8 +2371,8 @@
                     <span class="text-sm font-bold text-slate-900 capitalize">${formatDate(e.date)}</span>
                     ${feedbackBadge(e)}
                   </div>
-                  <button onclick="deleteHistoryEntry('${e.id}')" title="Supprimer"
-                    class="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50">🗑️</button>
+                  ${isSuper() ? `<button onclick="deleteHistoryEntry('${e.id}')" title="Supprimer"
+                    class="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50">🗑️</button>` : ''}
                 </div>
                 ${e.teams.map(t => `
                   <p class="text-xs text-slate-600 leading-relaxed">
@@ -2759,10 +2991,16 @@
       }
 
       // ----- Liste en cours -----
-      const entry = locked && session.canEdit ? todayEntry() : null;
+      // Liste validée sans séance enregistrée (validée avant cette version, ou ailleurs) : on l'enregistre
+      if (locked && session.canEdit && !currentEntry() && !state.teamsUntracked) {
+        upsertHistory();
+        saveState();
+        renderHistory();
+      }
+      const entry = locked && session.canEdit ? currentEntry() : null;
       const feedbackCard = entry ? `
         <div class="no-print mt-3 p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
-          <p class="text-sm font-bold text-slate-900">🏁 Après le match : c'était équilibré ?</p>
+          <p class="text-sm font-bold text-slate-900">🏁 Après le match${entry.date !== todayISO() ? ` du <span class="capitalize">${formatDate(entry.date)}</span>` : ''} : c'était équilibré ?</p>
           <p class="text-xs text-slate-500 mt-0.5 mb-2.5">Votre ressenti, pas le score. Il sert à repérer les notes à corriger.</p>
           <div class="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">${feedbackButtons(entry, false)}</div>
         </div>` : '';
