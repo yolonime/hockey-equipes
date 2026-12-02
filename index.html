@@ -189,6 +189,10 @@
                   </div>
                 </label>
               </div>
+              <div id="pos-scores" class="hidden mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <p class="text-[11px] font-semibold text-slate-600 mb-1.5">Note par poste <span class="font-normal text-slate-500">(laisser vide = même note que ci-dessus)</span></p>
+                <div id="pos-scores-inputs" class="grid grid-cols-2 gap-2"></div>
+              </div>
             </div>
 
             <!-- Bonus/malus temporaire (blessure, reprise, grande forme) -->
@@ -1005,6 +1009,15 @@
         positions: positions.length ? positions : ['A']
       };
       if (p.isGuest) player.isGuest = true;
+      // Notes par poste (seulement si plusieurs postes et différentes de la note principale)
+      if (p.ps && typeof p.ps === 'object' && player.positions.length >= 2) {
+        const ps = {};
+        player.positions.forEach(pos => {
+          const v = Math.round(Number(p.ps[pos]));
+          if (v >= 1 && v <= 100 && v !== player.score) ps[pos] = v;
+        });
+        if (Object.keys(ps).length) player.ps = ps;
+      }
       // Date du dernier changement de note (les alertes repartent de là)
       if (/^\d{4}-\d{2}-\d{2}$/.test(String(p.scoreAt))) player.scoreAt = String(p.scoreAt);
       // Bonus/malus temporaire
@@ -1178,8 +1191,10 @@
         const idx = state.players.findIndex(p => p.id === id);
         if (idx !== -1) {
           const old = state.players[idx];
+          const ps = readPosScores(score, checkedPos);
           state.players[idx] = { ...old, name, score, positions: checkedPos };
-          if (old.score !== score) state.players[idx].scoreAt = todayISO();
+          if (ps) state.players[idx].ps = ps; else delete state.players[idx].ps;
+          if (old.score !== score || JSON.stringify(old.ps || null) !== JSON.stringify(ps)) state.players[idx].scoreAt = todayISO();
           const boost = boostFor(old);
           if (boost) state.players[idx].boost = boost; else delete state.players[idx].boost;
           showToast(`Joueur "${name}" mis à jour.`);
@@ -1187,7 +1202,11 @@
       } else {
         const newId = 'p_' + Date.now();
         const boost = boostFor(null);
-        state.players.push(boost ? { id: newId, name, score, positions: checkedPos, boost } : { id: newId, name, score, positions: checkedPos });
+        const ps = readPosScores(score, checkedPos);
+        const np = { id: newId, name, score, positions: checkedPos };
+        if (ps) np.ps = ps;
+        if (boost) np.boost = boost;
+        state.players.push(np);
         state.presentIds.push(newId);
         showToast(`Joueur "${name}" ajouté au club.`);
       }
@@ -1238,6 +1257,7 @@
       document.querySelectorAll('input[name="pos"]').forEach(cb => {
         cb.checked = p.positions.includes(cb.value);
       });
+      renderPosScores(p.ps || {});
       const b = activeBoost(p);
       document.getElementById('player-boost').value = b && [-30, -20, -10, 10, 20, 30].includes(b.d) ? String(b.d) : '0';
       updateBoostFields(b);
@@ -1258,6 +1278,7 @@
       document.getElementById('score-display').textContent = '50';
       document.getElementById('player-boost').value = '0';
       updateBoostFields(null);
+      renderPosScores({});
       document.getElementById('form-title').textContent = 'Ajouter un joueur au club';
       document.getElementById('btn-submit-player').textContent = '+ Enregistrer le joueur';
       document.getElementById('btn-cancel-edit').classList.add('hidden');
@@ -1305,7 +1326,7 @@
               <div class="flex flex-wrap gap-1 mt-1">
                 ${p.positions.map(pos => `
                   <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${POS_META[pos].badge}">
-                    ${POS_META[pos].label}
+                    ${POS_META[pos].label}${p.ps && p.ps[pos] ? ` · ${p.ps[pos]}` : ''}
                   </span>
                 `).join('')}
               </div>
@@ -1683,10 +1704,60 @@
       return p && p.boost && p.boost.u >= todayISO() ? p.boost : null;
     }
 
-    // Note utilisée par l'algorithme (note réelle + bonus/malus en cours)
-    function effScore(p) {
+    // Note à un poste donné : note du poste si elle est renseignée, sinon note principale
+    function posScore(p, pos) {
+      const v = p && p.ps && pos ? p.ps[pos] : undefined;
+      return v || p.score;
+    }
+
+    // Note utilisée par l'algorithme (note du poste + bonus/malus en cours)
+    function effScore(p, pos) {
+      const base = posScore(p, pos);
       const b = activeBoost(p);
-      return b ? Math.max(1, Math.min(150, p.score + b.d)) : p.score;
+      return b ? Math.max(1, Math.min(150, base + b.d)) : base;
+    }
+
+    // Change la note principale ; les notes par poste suivent du même écart
+    function setMainScore(p, score) {
+      const d = score - p.score;
+      p.score = score;
+      if (p.ps) {
+        Object.keys(p.ps).forEach(k => {
+          const v = Math.max(1, Math.min(100, p.ps[k] + d));
+          if (v === score) delete p.ps[k]; else p.ps[k] = v;
+        });
+        if (!Object.keys(p.ps).length) delete p.ps;
+      }
+    }
+
+    // Formulaire joueur : une note par poste quand plusieurs postes sont cochés (vide = note principale)
+    function renderPosScores(values) {
+      const box = document.getElementById('pos-scores');
+      const wrap = document.getElementById('pos-scores-inputs');
+      if (!box || !wrap) return;
+      if (values === undefined) {
+        values = {};
+        wrap.querySelectorAll('input').forEach(i => { if (i.value) values[i.dataset.pos] = i.value; });
+      }
+      const checked = Array.from(document.querySelectorAll('input[name="pos"]:checked')).map(el => el.value);
+      box.classList.toggle('hidden', checked.length < 2);
+      wrap.innerHTML = checked.map(pos => `
+        <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-bold ${POS_META[pos].badge}">
+          <span>${POS_META[pos].label}</span>
+          <input type="number" min="1" max="100" inputmode="numeric" data-pos="${pos}" value="${values[pos] || ''}" placeholder="="
+            class="w-16 min-h-[36px] px-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg text-center" />
+        </label>`).join('');
+    }
+    document.addEventListener('change', e => { if (e.target && e.target.name === 'pos') renderPosScores(); });
+
+    function readPosScores(mainScore, positions) {
+      const ps = {};
+      if (positions.length < 2) return null;
+      document.querySelectorAll('#pos-scores-inputs input').forEach(i => {
+        const v = Math.round(Number(i.value));
+        if (i.value !== '' && v >= 1 && v <= 100 && v !== mainScore && positions.includes(i.dataset.pos)) ps[i.dataset.pos] = v;
+      });
+      return Object.keys(ps).length ? ps : null;
     }
 
     function boostBadge(p) {
@@ -1870,7 +1941,7 @@
       }
       tierUI.selected = null;
       if (p.score !== tier.score) {
-        p.score = tier.score;
+        setMainScore(p, tier.score);
         p.scoreAt = todayISO();
         saveState();
         refreshAllUI();
@@ -1928,7 +1999,7 @@
                   onclick="event.stopPropagation(); tierSelect('${p.id}')"
                   class="min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${tierUI.selected === p.id ? 'bg-sky-600 border-sky-600 text-white shadow-md scale-105' : 'bg-white border-slate-300 text-slate-800'}">
                   ${escapeHtml(p.name)}
-                  <span class="text-[10px] font-semibold ${tierUI.selected === p.id ? 'text-sky-100' : 'text-slate-400'}">${p.positions.join('/')}${p.score !== t.score ? ' · ' + p.score : ''}</span>
+                  <span class="text-[10px] font-semibold ${tierUI.selected === p.id ? 'text-sky-100' : 'text-slate-400'}">${p.positions.map(pos => p.ps && p.ps[pos] ? `${pos}:${p.ps[pos]}` : pos).join('/')}${p.score !== t.score ? ' · ' + p.score : ''}</span>
                 </button>`).join('')}
             </div>
           </div>`;
@@ -2417,7 +2488,7 @@
       const p = state.players.find(x => x.id === id);
       if (!p) return;
       const tier = neighbourTier(p.score, dir);
-      p.score = tier.score;
+      setMainScore(p, tier.score);
       p.scoreAt = todayISO();
       saveState();
       refreshAllUI();
@@ -2692,7 +2763,14 @@
 
       // Effectif "de champ" : les gardiens purs ne comptent pas (ils ne patinent jamais)
       const getTeamCount = (tIdx) => teamBuckets[tIdx].reduce((acc, u) => acc + u.members.filter(m => !isPureGoalie(m)).length, 0);
-      const getTeamScore = (tIdx) => teamStrength(teamBuckets[tIdx].flatMap(u => u.members));
+      // Force mémorisée par composition d'équipe (le calcul attribue les postes à chaque fois)
+      const strengthCache = new Map();
+      const getTeamScore = (tIdx) => {
+        const members = teamBuckets[tIdx].flatMap(u => u.members);
+        const key = members.map(m => m.id).sort().join('|');
+        if (!strengthCache.has(key)) strengthCache.set(key, teamStrength(members));
+        return strengthCache.get(key);
+      };
 
       // Règles cachées "ne jamais mettre ensemble" : priorité absolue sur tout le reste
       const conflicts = conflictMap();
@@ -2816,12 +2894,16 @@
       return p.positions.length === 1 && p.positions[0] === 'G';
     }
 
-    // Force d'une équipe : joueurs de champ + le meilleur gardien pur seulement
-    // (les gardiens remplaçants ne sont pas sur la glace en même temps)
+    // Force d'une équipe : chaque joueur compte pour sa note au poste qu'il occupe ;
+    // les gardiens remplaçants ne comptent pas (ils ne sont pas sur la glace en même temps)
     function teamStrength(members) {
-      const goalieScores = members.filter(isPureGoalie).map(effScore);
-      const skaterSum = members.filter(m => !isPureGoalie(m)).reduce((s, m) => s + effScore(m), 0);
-      return skaterSum + (goalieScores.length ? Math.max(...goalieScores) : 0);
+      return assignIcePositions(members)
+        .reduce((s, p) => s + (p.isBackupGoalie ? 0 : effScore(p, p.assignedPos)), 0);
+    }
+
+    // Écart entre la note d'un joueur à ce poste et sa meilleure note (0 = son meilleur poste)
+    function posFit(p, role) {
+      return posScore(p, role) - Math.max(...p.positions.map(x => posScore(p, x)));
     }
 
     function assignIcePositions(players) {
@@ -2830,7 +2912,7 @@
       // 1. Gardien titulaire : priorité aux gardiens purs, puis au meilleur score
       const goalie = pool
         .filter(p => p.positions.includes('G'))
-        .sort((a, b) => (a.positions.length - b.positions.length) || (b.score - a.score))[0];
+        .sort((a, b) => (a.positions.length - b.positions.length) || (effScore(b, 'G') - effScore(a, 'G')))[0];
       if (goalie) goalie.assignedPos = 'G';
 
       // Les autres gardiens purs restent gardiens (remplaçants), jamais joueurs de champ
@@ -2847,7 +2929,8 @@
         let count = 0;
         skaters
           .filter(p => !p.assignedPos && p.positions.includes(role))
-          .sort((a, b) => a.positions.length - b.positions.length)
+          // Spécialistes d'abord, puis ceux pour qui c'est le meilleur poste
+          .sort((a, b) => (a.positions.length - b.positions.length) || (posFit(b, role) - posFit(a, role)))
           .forEach(p => {
             if (count < quota) {
               p.assignedPos = role;
@@ -2892,7 +2975,7 @@
         const orderDiff = POS_META[a.assignedPos].order - POS_META[b.assignedPos].order;
         if (orderDiff !== 0) return orderDiff;
         if (a.isBackupGoalie !== b.isBackupGoalie) return a.isBackupGoalie ? 1 : -1; // titulaire en premier
-        return b.score - a.score;
+        return posScore(b, b.assignedPos) - posScore(a, a.assignedPos);
       });
     }
 
@@ -3027,7 +3110,7 @@
         const totalScore = teamStrength(team.roster);
         const fieldPlayers = team.roster.filter(p => p.assignedPos !== 'G');
         const avgScore = fieldPlayers.length
-          ? (fieldPlayers.reduce((s, p) => s + p.score, 0) / fieldPlayers.length).toFixed(1) : 0;
+          ? (fieldPlayers.reduce((s, p) => s + posScore(p, p.assignedPos), 0) / fieldPlayers.length).toFixed(1) : 0;
 
         const counts = { G: 0, D: 0, C: 0, A: 0 };
         team.roster.forEach(p => counts[p.assignedPos]++);
@@ -3081,7 +3164,7 @@
                   </div>
 
                   <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                    ${showScores ? `<span class="text-xs font-bold text-slate-700 bg-slate-100 px-2 py-1 rounded-lg">${p.score}</span>` : ''}
+                    ${showScores ? `<span class="text-xs font-bold text-slate-700 bg-slate-100 px-2 py-1 rounded-lg">${posScore(p, p.assignedPos)}</span>` : ''}
                     ${absent ? `
                       <button onclick="markAbsent('${p.id}')" title="Absent : retirer de l'équipe"
                         class="no-print w-9 h-9 flex items-center justify-center rounded-lg text-slate-300 hover:text-red-600 hover:bg-red-50 text-sm">✕</button>
