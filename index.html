@@ -478,9 +478,10 @@
         <p class="text-xs text-slate-500 mb-3">
           <span class="sm:hidden">Touchez un joueur, puis la ligne où le placer.</span>
           <span class="hidden sm:inline">Glissez un joueur dans une ligne (ou cliquez le joueur puis la ligne).</span>
-          La note est mise à jour tout de suite.
+          La note est mise à jour tout de suite. Joueur sélectionné : réglage fin au point près juste en dessous.
         </p>
         <div id="tier-filters" class="flex gap-1.5 overflow-x-auto pb-2 -mx-1 px-1"></div>
+        <div id="tier-adjust" class="hidden"></div>
         <div id="tier-list" class="space-y-2 mt-1"></div>
       </div>
 
@@ -1932,6 +1933,79 @@
       renderTierList();
     }
 
+    // ---- Réglage fin de la note du joueur sélectionné ----
+    // kind = 'main' (note principale) ou un poste ('G','D','C','A') pour sa note à ce poste
+    function tierSetScore(kind, value) {
+      const p = state.players.find(x => x.id === tierUI.selected);
+      if (!p) return;
+      const v = Math.max(1, Math.min(100, Math.round(Number(value))));
+      if (!v) { renderTierList(); return; }
+      const before = JSON.stringify([p.score, p.ps || null]);
+      if (kind === 'main') {
+        setMainScore(p, v);
+      } else {
+        p.ps = p.ps || {};
+        if (v === p.score) delete p.ps[kind]; else p.ps[kind] = v;
+        if (!Object.keys(p.ps).length) delete p.ps;
+      }
+      if (JSON.stringify([p.score, p.ps || null]) !== before) {
+        p.scoreAt = todayISO();
+        saveState();
+        refreshAllUI();
+        const label = kind === 'main' ? '' : ` (${POS_META[kind].label} ${posScore(p, kind)})`;
+        document.getElementById('tier-saved').textContent = `✓ ${p.name} : ${p.score}${label}`;
+      }
+      renderTierList();
+    }
+
+    function tierNudge(kind, delta) {
+      const p = state.players.find(x => x.id === tierUI.selected);
+      if (!p) return;
+      tierSetScore(kind, (kind === 'main' ? p.score : posScore(p, kind)) + delta);
+    }
+
+    function renderTierAdjust() {
+      const box = document.getElementById('tier-adjust');
+      if (!box) return;
+      const p = state.players.find(x => x.id === tierUI.selected);
+      box.classList.toggle('hidden', !p);
+      if (!p) { box.innerHTML = ''; return; }
+      const btn = (kind, d) => `
+        <button onclick="tierNudge('${kind}', ${d})"
+          class="min-w-[40px] min-h-[40px] px-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 active:bg-slate-100">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`;
+      const row = (kind, label, value, hint) => `
+        <div class="sm:flex sm:items-center sm:justify-between gap-2">
+          <div class="flex items-baseline gap-1.5 min-w-0 mb-1 sm:mb-0">
+            <span class="text-xs font-bold text-slate-800">${label}</span>
+            ${hint ? `<span class="text-[10px] text-slate-400 truncate">${hint}</span>` : ''}
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            ${btn(kind, -5)}${btn(kind, -1)}
+            <input type="number" min="1" max="100" inputmode="numeric" value="${value}"
+              onchange="tierSetScore('${kind}', this.value)"
+              class="w-14 min-h-[40px] px-1 text-sm font-black text-center border border-slate-300 rounded-lg" />
+            ${btn(kind, 1)}${btn(kind, 5)}
+          </div>
+        </div>`;
+      const t = tierOf(p.score);
+      const rows = [row('main', 'Note principale', p.score, `Ligne ${t.key} (${t.label})`)];
+      if (p.positions.length >= 2) {
+        p.positions.forEach(pos => {
+          const own = p.ps && p.ps[pos];
+          rows.push(row(pos, `${POS_META[pos].label}`, posScore(p, pos), own ? 'note propre à ce poste' : '= note principale'));
+        });
+      }
+      box.innerHTML = `
+        <div class="mb-2 p-3 rounded-xl border-2 border-sky-400 bg-sky-50/60 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-sm font-extrabold text-slate-900 truncate">🎚️ ${escapeHtml(p.name)} <span class="text-[11px] font-semibold text-slate-500">${p.positions.join('/')}</span></div>
+            <button onclick="tierSelect('${p.id}')" class="min-h-[36px] px-2.5 rounded-lg text-xs font-bold text-slate-500 hover:bg-white">✕ Fermer</button>
+          </div>
+          ${rows.join('')}
+          <p class="text-[10px] text-slate-500">Ou touchez une ligne ci-dessous pour le placer d'un coup (S=100, A=83, B=67, C=50, D=33).</p>
+        </div>`;
+    }
+
     function tierDrop(key, id = tierUI.selected) {
       const tier = TIERS.find(t => t.key === key);
       const p = state.players.find(x => x.id === id);
@@ -1973,6 +2047,7 @@
           class="shrink-0 min-h-[36px] px-3 rounded-full text-xs font-bold border transition ${tierUI.filter === f ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300'}">
           ${label}
         </button>`).join('');
+      renderTierAdjust();
 
       const players = state.players
         .filter(p => !p.isGuest)
